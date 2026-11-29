@@ -58,6 +58,8 @@ class GamesLibraryCard extends HTMLElement {
       .wrap{max-width:1300px;margin:0 auto;padding:16px}
       .bar{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
       .tt{font-size:20px;font-weight:800;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .tt.nt{order:99;flex:1 1 100%;font-size:12px;font-weight:500}
+      .tt.nt .cnt{margin-left:0}
       .cnt{font-size:12px;opacity:.6;font-weight:500;margin-left:6px}
       input{padding:9px 13px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:var(--primary-text-color);font-size:14px;outline:none;width:220px;max-width:100%}
       .btn{padding:8px 12px;border-radius:12px;background:rgba(255,255,255,.08);cursor:pointer;font-size:13px;font-weight:600;user-select:none;white-space:nowrap}
@@ -129,7 +131,7 @@ class GamesLibraryCard extends HTMLElement {
     </style>
     <div class="wrap">
       <div class="bar">
-        <div class="tt">${this._esc(this._config.title || '')}<span class="cnt"></span></div>
+        <div class="tt${this._config.title ? '' : ' nt'}">${this._esc(this._config.title || '')}<span class="cnt"></span></div>
         <input type="search" placeholder="Search games" />
         <div class="btn sort"></div>
         <div class="btn edit" title="Hide or show games">Edit</div>
