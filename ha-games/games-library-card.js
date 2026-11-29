@@ -76,6 +76,9 @@ class GamesLibraryCard extends HTMLElement {
       .it.busy .ps{outline:2px solid rgba(76,175,80,.7)}
       .ps{aspect-ratio:2/3;border-radius:12px;overflow:hidden;background:rgba(255,255,255,.06);box-shadow:0 6px 18px rgba(0,0,0,.35);transition:transform .15s;position:relative}
       .ps img{position:absolute;inset:0;z-index:1;width:100%;height:100%;object-fit:cover;display:block}
+      .ps img.land{object-fit:contain;z-index:2}
+      .ps .bgb{position:absolute;inset:-12px;z-index:1;background-size:cover;background-position:center;filter:blur(14px) brightness(.45);transform:scale(1.1)}
+      .it.ni .ps .bgb{filter:blur(14px) grayscale(1) brightness(.3)}
       .it.ni .ps img{filter:grayscale(1) brightness(.55)}
       .it.ni .ph{filter:grayscale(1);opacity:.5}
       .it.hid .ps{opacity:.35}
@@ -477,6 +480,15 @@ class GamesLibraryCard extends HTMLElement {
       </div>`;
     }).join('');
     grid.querySelectorAll('img').forEach(img => {
+      // Wide covers (banners, N64/SNES boxes): show the whole image over a blurred copy instead of cropping
+      const fit = () => {
+        if (!img.naturalWidth || img.naturalWidth <= img.naturalHeight * 1.05 || img.classList.contains('land')) return;
+        img.classList.add('land');
+        const bg = document.createElement('div'); bg.className = 'bgb';
+        bg.style.backgroundImage = `url("${img.currentSrc || img.src}")`;
+        img.parentNode.insertBefore(bg, img);
+      };
+      if (img.complete) fit(); else img.addEventListener('load', fit);
       img.addEventListener('error', () => {
         const fb = img.dataset.fb;
         if (fb) { img.dataset.fb = ''; img.src = fb; } else img.remove();
