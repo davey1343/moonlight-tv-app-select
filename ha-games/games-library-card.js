@@ -1,6 +1,7 @@
 // Games library card for the Main Dash "Games" page.
 // Reads sensor.beast_games (sent by steam-games-to-ha.ps1 on BEAST).
 // Installed games: tap to play (script.pc_play_game). Not installed: greyed out, tap to install (script.pc_install_game).
+// Config: hidden: [game names] (Edit button hides/shows games, saved to the dashboard), covers: {game name: image url}.
 class GamesLibraryCard extends HTMLElement {
   setConfig(config) {
     this._config = Object.assign({
@@ -11,7 +12,13 @@ class GamesLibraryCard extends HTMLElement {
       stop_script: 'script.gaming_stop',
       end_stream_script: 'script.gaming_end_stream',
       refresh_entity: 'button.beast_refresh_game_list',
+      dashboard: 'main-dash',
+      view: 'games',
+      hidden: [],
+      covers: {},
     }, config || {});
+    this._hidden = new Set((this._config.hidden || []).map(String));
+    this._edit = !!window.__glcEdit;   // survives the dashboard reload that saving the hidden list causes
     this._q = '';
     this._sort = this._load('sort', 'recent'); if (this._sort !== 'az') this._sort = 'recent';
     this._show = this._load('show', 'all');          // all | installed | not
@@ -71,6 +78,11 @@ class GamesLibraryCard extends HTMLElement {
       .ps img{position:absolute;inset:0;z-index:1;width:100%;height:100%;object-fit:cover;display:block}
       .it.ni .ps img{filter:grayscale(1) brightness(.55)}
       .it.ni .ph{filter:grayscale(1);opacity:.5}
+      .it.hid .ps{opacity:.35}
+      .it .eh{display:none;position:absolute;z-index:4;top:6px;right:6px;padding:4px 9px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(0,0,0,.7);border:1px solid rgba(255,255,255,.25);color:#ddd;cursor:pointer}
+      .editing .it .eh{display:block}
+      .editing .it.hid .eh{background:rgba(76,175,80,.55)}
+      .btn.edit.on{background:rgba(255,255,255,.18)}
       .it.ni .nm{opacity:.55}
       .ph{position:absolute;inset:0;display:grid;place-items:center;padding:12px;text-align:center;font-weight:800;font-size:15px;line-height:1.2;
           background:linear-gradient(160deg,rgba(90,110,255,.25),rgba(0,190,170,.12) 60%,rgba(255,160,0,.12));}
@@ -117,6 +129,7 @@ class GamesLibraryCard extends HTMLElement {
         <div class="tt">Games<span class="cnt"></span></div>
         <input type="search" placeholder="Search games" />
         <div class="btn sort"></div>
+        <div class="btn edit" title="Hide or show games">Edit</div>
         <div class="btn refresh" title="Ask BEAST to resend its game list">Refresh</div>
         <div class="btn padbtn" title="Use this screen as a touchpad for BEAST">Touchpad</div>
       </div>
@@ -175,6 +188,19 @@ class GamesLibraryCard extends HTMLElement {
     }));
     this._renderChips();
     root.querySelector('.refresh').addEventListener('click', () => this._refresh());
+    const editBtn = root.querySelector('.edit');
+    const applyEdit = () => {
+      editBtn.classList.toggle('on', this._edit);
+      editBtn.textContent = this._edit ? 'Done' : 'Edit';
+      root.querySelector('.wrap').classList.toggle('editing', this._edit);
+    };
+    applyEdit();
+    editBtn.addEventListener('click', () => {
+      this._edit = window.__glcEdit = !this._edit;
+      applyEdit();
+      if (this._edit) this._toast('Tap Hide / Show on a game');
+      this._renderGrid();
+    });
     const sd = root.querySelector('.sd');
     root.querySelector('.stop').addEventListener('click', () => sd.classList.add('open'));
     sd.querySelector('.cancel').addEventListener('click', () => sd.classList.remove('open'));
@@ -187,9 +213,16 @@ class GamesLibraryCard extends HTMLElement {
     let hold = null;
     const cancelHold = () => { if (hold) { clearTimeout(hold.timer); hold.it.classList.remove('holding'); hold = null; } };
     grid.addEventListener('contextmenu', (e) => { if (e.target.closest('.it')) e.preventDefault(); });
+    grid.addEventListener('click', (e) => {
+      const eh = e.target.closest('.eh');
+      if (!eh || !this._edit) return;
+      const g = this._games()[Number(eh.closest('.it').dataset.i)];
+      if (g) this._toggleHidden(g);
+    });
     grid.addEventListener('pointerdown', (e) => {
       const it = e.target.closest('.it');
       if (!it || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      if (this._edit) return;
       cancelHold();
       const g = this._games()[Number(it.dataset.i)];
       if (!g) return;
@@ -200,6 +233,7 @@ class GamesLibraryCard extends HTMLElement {
     });
     grid.addEventListener('pointermove', (e) => { if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 10) cancelHold(); });
     grid.addEventListener('pointerup', () => {
+      if (this._edit) return;
       if (hold && !hold.done) {
         const it = hold.it, g = this._games()[Number(it.dataset.i)];
         this._toast(g && !this._isInstalled(g) ? 'Hold to install' : 'Hold to play');
@@ -396,7 +430,8 @@ class GamesLibraryCard extends HTMLElement {
     }
     const all = this._games();
     const inst = all.filter(g => this._isInstalled(g)).length;
-    root.querySelector('.cnt').textContent = all.length ? `${inst} installed · ${all.length} total` : '';
+    const hid = all.filter(g => this._hidden.has(String(g.name))).length;
+    root.querySelector('.cnt').textContent = all.length ? `${inst} installed · ${all.length} total` + (hid ? ` · ${hid} hidden` : '') : '';
   }
 
   _renderGrid() {
@@ -410,6 +445,7 @@ class GamesLibraryCard extends HTMLElement {
     const q = this._q.trim().toLowerCase();
     let list = all.map((g, i) => ({ g, i })).filter(({ g }) => {
       if (q && !String(g.name).toLowerCase().includes(q)) return false;
+      if (!this._edit && this._hidden.has(String(g.name))) return false;
       const inst = this._isInstalled(g);
       if (this._show === 'installed' && !inst) return false;
       if (this._show === 'not' && inst) return false;
@@ -430,10 +466,13 @@ class GamesLibraryCard extends HTMLElement {
       const inst = this._isInstalled(g);
       const played = inst && Number(g.last_played) > 0 ? this._ago(Number(g.last_played)) : '';
       const sub = inst ? played : (g.gamepass ? 'Game Pass · not installed' : (g.install ? 'Not installed' : 'Not installed · install in the store app'));
-      const cover = g.cover ? `<img loading="lazy" src="${this._esc(g.cover)}" data-fb="${this._esc(g.fallback || '')}" alt="">` : '';
+      const ov = (this._config.covers || {})[g.name];
+      const src = ov || g.cover, fb = ov ? (g.cover || '') : (g.fallback || '');
+      const cover = src ? `<img loading="lazy" src="${this._esc(src)}" data-fb="${this._esc(fb)}" alt="">` : '';
+      const hid = this._hidden.has(String(g.name));
       const busy = this._busy && this._busy.key === this._key(g) ? ' busy' : '';
-      return `<div class="it${inst ? '' : ' ni'}${busy}" data-i="${i}">
-        <div class="ps"><div class="ph">${this._esc(g.name)}</div>${cover}<div class="hold"></div><div class="tag">${g.gamepass && !inst ? 'Game Pass' : (label[this._store(g)] || 'Steam')}</div>${inst ? '' : '<div class="dl">⬇ Install</div>'}</div>
+      return `<div class="it${inst ? '' : ' ni'}${busy}${hid ? ' hid' : ''}" data-i="${i}">
+        <div class="ps"><div class="ph">${this._esc(g.name)}</div>${cover}<div class="hold"></div><div class="tag">${g.gamepass && !inst ? 'Game Pass' : (label[this._store(g)] || 'Steam')}</div>${inst ? '' : '<div class="dl">⬇ Install</div>'}<div class="eh">${hid ? 'Show' : 'Hide'}</div></div>
         <div class="nm">${this._esc(g.name)}</div>${sub ? `<div class="sub">${sub}</div>` : ''}
       </div>`;
     }).join('');
@@ -446,6 +485,27 @@ class GamesLibraryCard extends HTMLElement {
   }
 
   _key(g) { return String(g.id); }
+
+  // Hide/show a game and save the list into this card's config on the dashboard (shared by every screen)
+  async _toggleHidden(g) {
+    const n = String(g.name);
+    if (this._hidden.has(n)) this._hidden.delete(n); else this._hidden.add(n);
+    this._renderGrid(); this._renderStatus();
+    try {
+      const url = this._config.dashboard;
+      const cfg = await this._hass.callWS({ type: 'lovelace/config', url_path: url });
+      const view = (cfg.views || []).find(v => v.path === this._config.view);
+      let found = null;
+      const walk = (c) => { if (!c || found) return; if (c.type === 'custom:games-library-card') { found = c; return; } (c.cards || []).forEach(walk); if (c.card) walk(c.card); };
+      (view ? (view.cards || []) : []).forEach(walk);
+      if (!found) throw new Error('card not found in dashboard');
+      found.hidden = [...this._hidden].sort();
+      await this._hass.callWS({ type: 'lovelace/config/save', url_path: url, config: cfg });
+      this._toast(this._hidden.has(n) ? `${n} hidden` : `${n} shown again`);
+    } catch (e) {
+      this._toast('Could not save the hidden list: ' + (e.message || e));
+    }
+  }
 
   _tap(g) {
     if (this._busy && Date.now() - this._busy.at < 8000) return;
