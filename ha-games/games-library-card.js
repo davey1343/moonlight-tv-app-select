@@ -59,6 +59,8 @@ class GamesLibraryCard extends HTMLElement {
       .bar{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
       .tt{font-size:20px;font-weight:800;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .tt.nt{order:99;flex:1 1 100%;font-size:12px;font-weight:500}
+      .bar input[type=search]{flex:1 1 100%;min-width:0;box-sizing:border-box}
+      .bar .btn{flex:1 1 0;text-align:center}
       .tt.nt .cnt{margin-left:0}
       .cnt{font-size:12px;opacity:.6;font-weight:500;margin-left:6px}
       input{padding:9px 13px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:var(--primary-text-color);font-size:14px;outline:none;width:220px;max-width:100%}
