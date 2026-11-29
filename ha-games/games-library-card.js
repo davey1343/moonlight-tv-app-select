@@ -129,7 +129,7 @@ class GamesLibraryCard extends HTMLElement {
     </style>
     <div class="wrap">
       <div class="bar">
-        <div class="tt">Games<span class="cnt"></span></div>
+        <div class="tt">${this._esc(this._config.title || '')}<span class="cnt"></span></div>
         <input type="search" placeholder="Search games" />
         <div class="btn sort"></div>
         <div class="btn edit" title="Hide or show games">Edit</div>
