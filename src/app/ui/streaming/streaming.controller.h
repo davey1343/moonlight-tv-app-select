@@ -20,6 +20,8 @@ typedef struct {
     lv_obj_t *kbd_btn, *vmouse_btn;
     lv_obj_t *suspend_btn, *quit_btn;
     lv_obj_t *stats;
+    /** "Controller shortcuts" panel under the stats in the menu */
+    lv_obj_t *shortcuts;
     struct {
         lv_obj_t *decoder;
         lv_obj_t *audio;

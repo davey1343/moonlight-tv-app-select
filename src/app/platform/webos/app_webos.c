@@ -104,10 +104,12 @@ app_launch_params_t *app_handle_launch(app_t *app, int argc, char *argv[]) {
         }
     }
     params->report_url = launch_param_dup_string(params_obj, "report_url");
-    commons_log_info("APP", "Launch params: host=%s, app=%s, app_id=%d, overlay=%d, report=%s",
+    params->controller_button = launch_param_dup_string(params_obj, "controller_button");
+    commons_log_info("APP", "Launch params: host=%s, app=%s, app_id=%d, overlay=%d, report=%s, button=%s",
                      params->default_host_name ? params->default_host_name : "(uuid/none)",
                      params->default_app_name ? params->default_app_name : "(none)",
-                     params->default_app_id, params->overlay, params->report_url ? "yes" : "no");
+                     params->default_app_id, params->overlay, params->report_url ? "yes" : "no",
+                     params->controller_button ? params->controller_button : "(none)");
     jdomparser_release(&parser);
     return params;
 }

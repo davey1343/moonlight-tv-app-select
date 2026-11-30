@@ -3,9 +3,12 @@
 #include "lvgl.h"
 
 typedef struct app_fontset_t {
+    /** Used by the streaming performance bar; may be NULL (fall back to small) */
+    int tiny_size;
     int small_size;
     int normal_size;
     int large_size;
+    lv_font_t *tiny;
     lv_font_t *small;
     lv_font_t *normal;
     lv_font_t *large;

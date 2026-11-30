@@ -11,6 +11,8 @@
 #include "logging.h"
 #include "app_launch.h"
 #include "stream/stats_reporter.h"
+#include "ui/common/controller_hint.h"
+#include "util/font.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -200,6 +202,7 @@ static bool on_event(lv_fragment_t *self, int code, void *userdata) {
             lv_obj_set_height(controller->progress, LV_DPX(100));
             lv_obj_add_flag(controller->overlay, LV_OBJ_FLAG_HIDDEN);
             lv_obj_clear_flag(controller->hint, LV_OBJ_FLAG_HIDDEN);
+            controller_hint_show();
             return true;
         }
         case USER_STREAM_OPEN: {
@@ -212,12 +215,15 @@ static bool on_event(lv_fragment_t *self, int code, void *userdata) {
             controller->stream_open = true;
             hud_apply_visibility(controller);
             stats_reporter_stream_started(controller->host_name, controller->app_name);
+            // Keep the "press Square/Circle" reminder up for the first few seconds of the game
+            controller_hint_hide_after(12000);
             break;
         }
         case USER_STREAM_CLOSE: {
             controller->stream_open = false;
             hud_apply_visibility(controller);
             stats_reporter_stream_stopped("closed");
+            controller_hint_hide_after(0);
             controller->progress = progress_dialog_create(locstr("Disconnecting..."));
             lv_obj_add_flag(controller->overlay, LV_OBJ_FLAG_HIDDEN);
             lv_obj_add_flag(controller->stats, LV_OBJ_FLAG_HIDDEN);
@@ -355,6 +361,7 @@ bool show_overlay(streaming_controller_t *controller) {
     }
     overlay_showing = true;
     lv_obj_clear_flag(controller->base.obj, LV_OBJ_FLAG_HIDDEN);
+    streaming_overlay_resized(controller);
 
     lv_area_t coords = controller->video->coords;
     streaming_enter_overlay(controller->global->session, coords.x1, coords.y1, lv_area_get_width(&coords),
@@ -427,9 +434,10 @@ static void pin_toggle(lv_event_t *e) {
 /* ---- One-line performance bar ---- */
 
 /* Dim colours, chosen to be easy on OLED panels */
-#define HUD_TEXT_COLOR 0x8A8A8A
-#define HUD_WARN_COLOR "B08A3A"
-#define HUD_BAD_COLOR "A84A4A"
+/* Kept dim and small for the OLED TVs: grey text, almost no background */
+#define HUD_TEXT_COLOR 0x6B6B6B
+#define HUD_WARN_COLOR "9A7A3A"
+#define HUD_BAD_COLOR "9A4545"
 /* Move the bar a few pixels every couple of minutes so the same pixels aren't lit for hours */
 #define HUD_SHIFT_PERIOD_MS (120 * 1000)
 
@@ -442,19 +450,21 @@ static void hud_create(streaming_controller_t *controller, lv_obj_t *view) {
     lv_obj_remove_style_all(hud);
     lv_obj_set_size(hud, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_clear_flag(hud, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_radius(hud, LV_DPX(4), 0);
-    lv_obj_set_style_pad_hor(hud, LV_DPX(8), 0);
-    lv_obj_set_style_pad_ver(hud, LV_DPX(2), 0);
+    lv_obj_set_style_radius(hud, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_pad_hor(hud, LV_DPX(7), 0);
+    lv_obj_set_style_pad_ver(hud, LV_DPX(1), 0);
     lv_obj_set_style_bg_color(hud, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(hud, LV_OPA_30, 0);
-    lv_obj_align(hud, LV_ALIGN_TOP_MID, 0, LV_DPX(6));
+    lv_obj_set_style_bg_opa(hud, LV_OPA_20, 0);
+    lv_obj_align(hud, LV_ALIGN_TOP_MID, 0, LV_DPX(4));
 
     lv_obj_t *label = lv_label_create(hud);
     lv_label_set_recolor(label, true);
     lv_label_set_long_mode(label, LV_LABEL_LONG_CLIP);
-    lv_obj_set_style_text_font(label, lv_theme_get_font_small(view), 0);
+    const lv_font_t *font = controller->global->ui.fonts.fonts.tiny;
+    lv_obj_set_style_text_font(label, font != NULL ? font : lv_theme_get_font_small(view), 0);
     lv_obj_set_style_text_color(label, lv_color_hex(HUD_TEXT_COLOR), 0);
-    lv_label_set_text_static(label, "Waiting for stats…");
+    lv_obj_set_style_text_letter_space(label, 1, 0);
+    lv_label_set_text_static(label, "\u2026");
 
     controller->hud = hud;
     controller->hud_label = label;
@@ -482,7 +492,7 @@ static void hud_shift_cb(lv_timer_t *timer) {
     int count = (int) (sizeof(hud_shift_offsets) / sizeof(hud_shift_offsets[0]));
     controller->hud_shift_index = (controller->hud_shift_index + 1) % count;
     const lv_point_t *offset = &hud_shift_offsets[controller->hud_shift_index];
-    lv_obj_align(controller->hud, LV_ALIGN_TOP_MID, offset->x, LV_DPX(6) + offset->y);
+    lv_obj_align(controller->hud, LV_ALIGN_TOP_MID, offset->x, LV_DPX(4) + offset->y);
 }
 
 static const char *hud_resolution_name(int width, int height) {
@@ -508,36 +518,30 @@ static void hud_update(streaming_controller_t *controller) {
         return;
     }
 
-    char latency[48];
     const char *latency_color = NULL;
     if (snap.total_latency_ms >= 80 || snap.drop_rate_pct >= 5) {
         latency_color = HUD_BAD_COLOR;
     } else if (snap.total_latency_ms >= 40 || snap.drop_rate_pct >= 1) {
         latency_color = HUD_WARN_COLOR;
     }
+    char latency[48];
     if (latency_color != NULL) {
-        snprintf(latency, sizeof(latency), "#%s ~%.0f ms#", latency_color, snap.total_latency_ms);
+        snprintf(latency, sizeof(latency), "#%s %.0f ms#", latency_color, snap.total_latency_ms);
     } else {
-        snprintf(latency, sizeof(latency), "~%.0f ms", snap.total_latency_ms);
+        snprintf(latency, sizeof(latency), "%.0f ms", snap.total_latency_ms);
     }
 
-    char host[24], decode[24];
-    if (snap.host_latency_ms >= 0) {
-        snprintf(host, sizeof(host), "%.1f", snap.host_latency_ms);
-    } else {
-        snprintf(host, sizeof(host), "-");
-    }
-    if (snap.decode_latency_ms >= 0) {
-        snprintf(decode, sizeof(decode), "%.1f", snap.decode_latency_ms);
-    } else {
-        snprintf(decode, sizeof(decode), "-");
+    // Short by default; the detail only appears when something is off (full stats are in the menu)
+    char extra[96] = "";
+    if (latency_color != NULL) {
+        snprintf(extra, sizeof(extra), "   #%s net %u ms  drops %.1f%%#", latency_color, snap.rtt_ms,
+                 snap.drop_rate_pct);
     }
 
     const char *res = hud_resolution_name(snap.width, snap.height);
-    lv_label_set_text_fmt(controller->hud_label,
-                          "%s  ·  %.0f fps  ·  %.0f Mbps  ·  %s%s%s  ·  net %u ms  ·  host %s  ·  dec %s  ·  drops %.1f%%",
-                          latency, snap.fps, snap.bitrate_mbps, res ? res : "", res ? " " : "",
-                          snap.format ? snap.format : "", snap.rtt_ms, host, decode, snap.drop_rate_pct);
+    lv_label_set_text_fmt(controller->hud_label, "%s   %.0f fps   %.0f Mb/s   %s%s%s%s",
+                          latency, snap.fps, snap.bitrate_mbps, res ? res : "", res && snap.format ? " " : "",
+                          snap.format ? snap.format : "", extra);
 }
 
 

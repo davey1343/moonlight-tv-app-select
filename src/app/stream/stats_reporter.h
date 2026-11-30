@@ -51,3 +51,9 @@ void stats_reporter_set_hud(bool enabled);
  * Send a status message before a stream starts (e.g. while waiting for the host), for troubleshooting.
  */
 void stats_reporter_status(const char *host, const char *app, const char *state, const char *detail, int attempt);
+
+/**
+ * The app is closing (e.g. Home Assistant closed it): if a stream is still open, send "stop" right away and wait
+ * briefly for it, since the background thread won't get the chance once the process exits.
+ */
+void stats_reporter_app_closing();

@@ -11,6 +11,8 @@ static lv_obj_t *stat_label(lv_obj_t *parent, const char *title);
 
 static lv_obj_t *overlay_title(lv_obj_t *parent, const char *title, streaming_controller_t *controller);
 
+static lv_obj_t *shortcuts_panel(lv_obj_t *parent, int width);
+
 lv_obj_t *streaming_scene_create(lv_fragment_t *self, lv_obj_t *parent) {
     streaming_controller_t *controller = (streaming_controller_t *) self;
     lv_obj_t *obj = lv_obj_create(parent);
@@ -134,6 +136,8 @@ lv_obj_t *streaming_scene_create(lv_fragment_t *self, lv_obj_t *parent) {
     controller->stats_items.vdec_latency = stat_label(stats, "Decoder latency");
 
 
+    controller->shortcuts = shortcuts_panel(overlay, stats_w);
+
     lv_obj_add_flag(overlay, LV_OBJ_FLAG_HIDDEN);
 
     controller->video = video;
@@ -177,6 +181,72 @@ void streaming_styles_reset(streaming_controller_t *controller) {
 void streaming_overlay_resized(streaming_controller_t *controller) {
     lv_obj_update_layout(controller->actions);
     lv_obj_update_layout(controller->overlay);
+    if (controller->shortcuts != NULL) {
+        // Sit under the Performance panel (or in its place when it's pinned outside the menu)
+        if (controller->stats != NULL && controller->stats->parent == controller->overlay) {
+            lv_obj_update_layout(controller->stats);
+            lv_obj_align_to(controller->shortcuts, controller->stats, LV_ALIGN_OUT_BOTTOM_RIGHT, 0, LV_DPX(12));
+        } else {
+            lv_obj_align(controller->shortcuts, LV_ALIGN_TOP_RIGHT, -LV_DPX(20), LV_DPX(20));
+        }
+    }
+}
+
+static void shortcut_row(lv_obj_t *parent, const char *what, const char *buttons) {
+    lv_obj_t *row = lv_obj_create(parent);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_hor(row, LV_DPX(15), 0);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_flex_main_place(row, LV_FLEX_ALIGN_SPACE_BETWEEN, 0);
+    lv_obj_set_style_pad_column(row, LV_DPX(10), 0);
+    lv_obj_t *label = lv_label_create(row);
+    lv_label_set_text_static(label, what);
+    lv_obj_set_style_text_font(label, lv_theme_get_font_small(row), 0);
+    lv_obj_set_style_text_color(label, lv_color_hex(0xB0B0B0), 0);
+    lv_obj_t *value = lv_label_create(row);
+    lv_label_set_text_static(value, buttons);
+    lv_obj_set_style_text_font(value, lv_theme_get_font_small(row), 0);
+    lv_obj_set_style_text_color(value, lv_color_white(), 0);
+}
+
+static lv_obj_t *shortcuts_panel(lv_obj_t *parent, int width) {
+    lv_obj_t *panel = lv_obj_create(parent);
+    lv_obj_remove_style_all(panel);
+    lv_obj_clear_flag(panel, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_text_color(panel, lv_color_white(), 0);
+    lv_obj_set_style_pad_gap(panel, LV_DPX(5), 0);
+    lv_obj_set_style_bg_color(panel, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(panel, LV_OPA_40, 0);
+    lv_obj_set_style_pad_bottom(panel, LV_DPX(10), 0);
+    lv_obj_set_size(panel, width, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_ROW_WRAP);
+
+    lv_obj_t *title = lv_label_create(panel);
+    lv_label_set_text_static(title, locstr("Controller shortcuts"));
+    lv_obj_set_width(title, LV_PCT(100));
+    lv_obj_set_style_bg_opa(title, LV_OPA_20, 0);
+    lv_obj_set_style_bg_color(title, lv_color_black(), 0);
+    lv_obj_set_style_pad_hor(title, LV_DPX(15), 0);
+    lv_obj_set_style_pad_ver(title, LV_DPX(10), 0);
+
+    // DualSense names first (that's what's used here), Xbox names in the hints below
+    shortcut_row(panel, locstr("Open this menu"), "L1 + R1 + Create + Options");
+    shortcut_row(panel, locstr("Performance bar on/off"), "L1 + L3");
+    shortcut_row(panel, locstr("Mouse mode on/off"), "L1 + R3");
+    shortcut_row(panel, locstr("Back to the game"), "Circle");
+    shortcut_row(panel, locstr("Leave, game keeps running"), locstr("Disconnect"));
+    shortcut_row(panel, locstr("Close the game on the PC"), locstr("Quit game"));
+
+    lv_obj_t *note = lv_label_create(panel);
+    lv_obj_set_width(note, LV_PCT(100));
+    lv_obj_set_style_pad_hor(note, LV_DPX(15), 0);
+    lv_obj_set_style_text_font(note, lv_theme_get_font_small(panel), 0);
+    lv_obj_set_style_text_color(note, lv_color_hex(0x808080), 0);
+    lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+    lv_label_set_text_static(note, locstr("Xbox pad: LB/RB = L1/R1, View/Menu = Create/Options, "
+                                          "LS/RS click = L3/R3, B = Circle"));
+    return panel;
 }
 
 static lv_obj_t *stat_label(lv_obj_t *parent, const char *title) {

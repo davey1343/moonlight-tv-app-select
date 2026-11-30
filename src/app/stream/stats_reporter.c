@@ -233,3 +233,36 @@ void stats_reporter_push(const stream_stats_snapshot_t *s) {
              s->rtt_variance_ms, s->host_latency_ms, s->decode_latency_ms, s->drop_rate_pct);
     enqueue(format_event("stats", extra), true);
 }
+
+void stats_reporter_app_closing() {
+    if (!streaming) {
+        return;
+    }
+    streaming = false;
+    const char *url = report_url();
+    if (url == NULL) {
+        return;
+    }
+    char *payload = format_event("stop", "\"reason\":\"app closed\"");
+    if (payload == NULL) {
+        return;
+    }
+    CURL *curl = curl_easy_init();
+    if (curl != NULL) {
+        struct curl_slist *headers = curl_slist_append(NULL, "Content-Type: application/json");
+        curl_easy_setopt(curl, CURLOPT_URL, url);
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDS, payload);
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 800L);
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 500L);
+        curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, discard_body);
+        CURLcode res = curl_easy_perform(curl);
+        if (res != CURLE_OK) {
+            commons_log_warn("Reporter", "Stop report on close failed: %s", curl_easy_strerror(res));
+        }
+        curl_slist_free_all(headers);
+        curl_easy_cleanup(curl);
+    }
+    free(payload);
+}

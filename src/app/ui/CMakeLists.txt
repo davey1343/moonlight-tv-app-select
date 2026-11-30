@@ -15,5 +15,6 @@ target_sources(moonlight-lib PRIVATE
         streaming/hints.c
         help/help.dialog.c
         common/progress_dialog.c
+        common/controller_hint.c
         )
 add_subdirectory(settings)

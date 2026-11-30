@@ -1,3 +1,4 @@
+#include "stream/stats_reporter.h"
 #include "app.h"
 #include "app_launch.h"
 #include "util/path.h"
@@ -39,6 +40,9 @@ int main(int argc, char *argv[]) {
     while (app.running) {
         app_run_loop(&app);
     }
+
+    // Closed mid-stream (e.g. by Home Assistant): tell the receiver the stream has stopped
+    stats_reporter_app_closing();
 
     app_launch_param_free(params);
 

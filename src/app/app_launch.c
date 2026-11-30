@@ -15,6 +15,7 @@ void app_launch_param_free(app_launch_params_t *param) {
     free(param->default_host_name);
     free(param->default_app_name);
     free(param->report_url);
+    free(param->controller_button);
     free(param);
 }
 

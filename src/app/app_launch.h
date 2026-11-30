@@ -23,7 +23,9 @@ typedef enum app_launch_overlay_t {
  *     "app":"Steam Big Picture",      // app name (case-insensitive), or
  *     "host_app_id":123,              // app ID
  *     "overlay":true,                 // force the one-line stats overlay on/off for this session
- *     "report_url":"http://192.168.1.133:8123/api/webhook/xxxx" // POST stream status here
+ *     "report_url":"http://192.168.1.133:8123/api/webhook/xxxx", // POST stream status here
+ *     "controller_button":"square"    // square/circle/triangle/cross: shows "Press <button> to switch the
+ *                                     // controller to this TV" while waiting/connecting and at stream start
  * }}
  */
 typedef struct app_launch_params_t {
@@ -36,6 +38,8 @@ typedef struct app_launch_params_t {
     app_launch_overlay_t overlay;
     /** Allocated, may be NULL */
     char *report_url;
+    /** Allocated, may be NULL: square, circle, triangle or cross */
+    char *controller_button;
 } app_launch_params_t;
 
 app_launch_params_t *app_handle_launch(app_t *app, int argc, char *argv[]);

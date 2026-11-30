@@ -17,6 +17,7 @@
 #include <strings.h>
 #include "logging.h"
 #include "stream/stats_reporter.h"
+#include "ui/common/controller_hint.h"
 #include <assert.h>
 
 #include "lvgl/lv_ext_utils.h"
@@ -271,6 +272,10 @@ static void on_view_created(lv_fragment_t *self, lv_obj_t *view) {
     lv_obj_add_event_cb(applist, applist_focus_leave, LV_EVENT_DEFOCUSED, controller);
     lv_obj_add_event_cb(applist, applist_focus_leave, LV_EVENT_LEAVE, controller);
     lv_obj_add_event_cb(controller->actions, actions_click_cb, LV_EVENT_VALUE_CHANGED, controller);
+    if (def_app_pending(controller)) {
+        // Launched by Home Assistant into a game: remind which controller button picks this TV
+        controller_hint_show();
+    }
 
     update_grid_config(controller);
     lv_obj_set_user_data(controller->applist, controller);
@@ -966,6 +971,7 @@ static void def_app_wait_tick(lv_timer_t *timer) {
     if (fragment->def_app_wait_count >= DEF_APP_WAIT_MAX_TRIES) {
         commons_log_warn("Apps", "Gave up waiting for host after %d tries", fragment->def_app_wait_count);
         def_app_wait_stop(fragment);
+        controller_hint_hide_after(0);
         update_view_state(fragment);
         return;
     }
