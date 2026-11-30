@@ -26,6 +26,7 @@ typedef enum app_launch_overlay_t {
  *     "report_url":"http://192.168.1.133:8123/api/webhook/xxxx", // POST stream status here
  *     "controller_button":"square"    // square/circle/triangle/cross: shows "Press <button> to switch the
  *                                     // controller to this TV" while waiting/connecting and at stream start
+ *     "cover_url":"https://..."       // game cover art shown with that hint
  * }}
  */
 typedef struct app_launch_params_t {
@@ -40,6 +41,8 @@ typedef struct app_launch_params_t {
     char *report_url;
     /** Allocated, may be NULL: square, circle, triangle or cross */
     char *controller_button;
+    /** Allocated, may be NULL: http(s) URL of the game's cover art, shown with the controller hint */
+    char *cover_url;
 } app_launch_params_t;
 
 app_launch_params_t *app_handle_launch(app_t *app, int argc, char *argv[]);

@@ -16,3 +16,6 @@ void controller_hint_show();
 
 /** Hide the hint after the given delay in ms (0 = now) */
 void controller_hint_hide_after(uint32_t delay_ms);
+
+/** Start downloading the "cover_url" launch param in the background (once); shown on the hint when ready */
+void controller_hint_load_cover();

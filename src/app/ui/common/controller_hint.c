@@ -1,9 +1,24 @@
 #include "controller_hint.h"
 
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
 #include "app_launch.h"
+#include "app.h"
+#include "util/bus.h"
+#include "logging.h"
+
+#include <SDL.h>
+#include <SDL_image.h>
+#include <curl/curl.h>
+#include "draw/sdl/lv_draw_sdl.h"
+#include "lv_sdl_img.h"
+
+/* Cover art box on the hint card (the image is scaled to fit inside) */
+#define COVER_BOX_W 200
+#define COVER_BOX_H 150
+#define COVER_MAX_BYTES (6 * 1024 * 1024)
 
 /* Dim colours: the TVs are OLEDs, so keep it low-key */
 #define HINT_TEXT_COLOR 0x9A9A9A
@@ -22,7 +37,16 @@ typedef enum {
 } hint_button_t;
 
 static lv_obj_t *hint_obj = NULL;
+static lv_obj_t *cover_img = NULL;
 static lv_timer_t *hide_timer = NULL;
+
+/* The cover is downloaded once per launch and kept for the app's lifetime (one small texture) */
+static bool cover_requested = false;
+static lv_img_dsc_t cover_dsc;
+static lv_sdl_img_data_t cover_data;
+static bool cover_ready = false;
+
+static void cover_attach();
 
 static hint_button_t hint_button() {
     const app_launch_params_t *params = app_launch_params_current();
@@ -137,6 +161,20 @@ void controller_hint_show() {
     lv_obj_set_flex_align(pill, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_align(pill, LV_ALIGN_BOTTOM_MID, 0, -LV_DPX(24));
 
+    // Cover art (filled in when the download finishes) and the game's name
+    cover_img = lv_img_create(pill);
+    lv_obj_set_style_radius(cover_img, LV_DPX(8), 0);
+    lv_obj_set_style_clip_corner(cover_img, true, 0);
+    lv_obj_set_style_pad_bottom(cover_img, LV_DPX(6), 0);
+    lv_obj_add_flag(cover_img, LV_OBJ_FLAG_HIDDEN);
+    const app_launch_params_t *params = app_launch_params_current();
+    if (params != NULL && params->default_app_name != NULL && params->default_app_name[0] != '\0') {
+        lv_obj_t *title = lv_label_create(pill);
+        lv_obj_set_style_text_font(title, lv_theme_get_font_normal(pill), 0);
+        lv_obj_set_style_text_color(title, lv_color_hex(0xB8B8B8), 0);
+        lv_label_set_text(title, params->default_app_name);
+    }
+
     lv_obj_t *row = lv_obj_create(pill);
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -160,6 +198,8 @@ void controller_hint_show() {
     lv_label_set_text_static(menu, "In game: L1 + R1 + Create + Options opens the menu and shortcuts");
 
     hint_obj = pill;
+    cover_attach();
+    controller_hint_load_cover();
 }
 
 static void hide_cb(lv_timer_t *timer) {
@@ -168,6 +208,7 @@ static void hide_cb(lv_timer_t *timer) {
     if (hint_obj != NULL) {
         lv_obj_del(hint_obj);
         hint_obj = NULL;
+        cover_img = NULL;
     }
 }
 
@@ -185,4 +226,126 @@ void controller_hint_hide_after(uint32_t delay_ms) {
     }
     hide_timer = lv_timer_create(hide_cb, delay_ms, NULL);
     lv_timer_set_repeat_count(hide_timer, 1);
+}
+
+
+/* ---- Cover art: downloaded on a background thread, shown on the main thread ---- */
+
+typedef struct {
+    char *buf;
+    size_t len;
+} cover_buf_t;
+
+static size_t cover_write(void *ptr, size_t size, size_t nmemb, void *userdata) {
+    cover_buf_t *b = userdata;
+    size_t n = size * nmemb;
+    if (b->len + n > COVER_MAX_BYTES) {
+        return 0;
+    }
+    char *grown = realloc(b->buf, b->len + n);
+    if (grown == NULL) {
+        return 0;
+    }
+    memcpy(grown + b->len, ptr, n);
+    b->buf = grown;
+    b->len += n;
+    return n;
+}
+
+static void cover_attach() {
+    if (!cover_ready || cover_img == NULL) {
+        return;
+    }
+    lv_img_set_src(cover_img, &cover_dsc);
+    lv_obj_clear_flag(cover_img, LV_OBJ_FLAG_HIDDEN);
+}
+
+/* Main thread: turn the scaled surface into a texture */
+static void cover_loaded_main(void *data) {
+    SDL_Surface *surface = data;
+    lv_disp_t *disp = lv_disp_get_default();
+    if (surface == NULL || disp == NULL || cover_ready) {
+        if (surface) {
+            SDL_FreeSurface(surface);
+        }
+        return;
+    }
+    lv_draw_sdl_drv_param_t *param = disp->driver->user_data;
+    memset(&cover_data, 0, sizeof(cover_data));
+    memset(&cover_dsc, 0, sizeof(cover_dsc));
+    cover_data.type = LV_SDL_IMG_TYPE_TEXTURE;
+    cover_data.data.texture = SDL_CreateTextureFromSurface(param->renderer, surface);
+    cover_dsc.header.cf = LV_IMG_CF_TRUE_COLOR_ALPHA;
+    cover_dsc.header.w = surface->w;
+    cover_dsc.header.h = surface->h;
+    cover_dsc.data_size = sizeof(lv_sdl_img_data_t);
+    cover_dsc.data = (const uint8_t *) &cover_data;
+    SDL_FreeSurface(surface);
+    if (cover_data.data.texture == NULL) {
+        return;
+    }
+    cover_ready = true;
+    cover_attach();
+}
+
+static int cover_worker(void *arg) {
+    char *url = arg;
+    cover_buf_t b = {NULL, 0};
+    CURL *curl = curl_easy_init();
+    SDL_Surface *result = NULL;
+    if (curl != NULL) {
+        curl_easy_setopt(curl, CURLOPT_URL, url);
+        curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 10000L);
+        curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, cover_write);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &b);
+        CURLcode res = curl_easy_perform(curl);
+        long code = 0;
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
+        curl_easy_cleanup(curl);
+        if (res != CURLE_OK || code >= 400 || b.len == 0) {
+            commons_log_warn("Hint", "Cover download failed (%s, HTTP %ld)", curl_easy_strerror(res), code);
+        } else {
+            SDL_Surface *decoded = IMG_Load_RW(SDL_RWFromConstMem(b.buf, (int) b.len), 1);
+            if (decoded != NULL) {
+                SDL_Surface *rgba = SDL_ConvertSurfaceFormat(decoded, SDL_PIXELFORMAT_ABGR8888, 0);
+                SDL_FreeSurface(decoded);
+                if (rgba != NULL) {
+                    float scale = SDL_min((float) LV_DPX(COVER_BOX_W) / (float) rgba->w,
+                                          (float) LV_DPX(COVER_BOX_H) / (float) rgba->h);
+                    int w = SDL_max(1, (int) (rgba->w * scale)), h = SDL_max(1, (int) (rgba->h * scale));
+                    result = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ABGR8888);
+                    if (result != NULL) {
+                        SDL_SetSurfaceBlendMode(rgba, SDL_BLENDMODE_NONE);
+                        SDL_BlitScaled(rgba, NULL, result, NULL);
+                    }
+                    SDL_FreeSurface(rgba);
+                }
+            } else {
+                commons_log_warn("Hint", "Cover decode failed: %s", IMG_GetError());
+            }
+        }
+    }
+    free(b.buf);
+    free(url);
+    if (result != NULL && (global == NULL || !app_bus_post(global, cover_loaded_main, result))) {
+        SDL_FreeSurface(result);
+    }
+    return 0;
+}
+
+void controller_hint_load_cover() {
+    if (cover_requested) {
+        return;
+    }
+    const app_launch_params_t *params = app_launch_params_current();
+    if (params == NULL || params->cover_url == NULL || strncmp(params->cover_url, "http", 4) != 0) {
+        return;
+    }
+    cover_requested = true;
+    SDL_Thread *thread = SDL_CreateThread(cover_worker, "cover", strdup(params->cover_url));
+    if (thread != NULL) {
+        SDL_DetachThread(thread);
+    }
 }
