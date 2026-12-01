@@ -60,7 +60,7 @@ push_ipk || { echo "Copy to the TV failed"; exit 4; }
 echo "Installing..."
 install_once() {
 # luna-send-pub's progress only arrives reliably via a file on the TV, so log there and poll for the result
-ssh "${SSHO[@]}" "prisoner@$IP" "L=/tmp/claude_install.log; rm -f \$L; (timeout 170 luna-send-pub -i -f luna://com.webos.appInstallService/dev/install '{\"id\":\"com.ares.defaultName\",\"ipkUrl\":\"/media/developer/temp/$NAME\",\"subscribe\":true}' > \$L 2>&1 &); for i in \$(seq 1 80); do sleep 2; if grep -q '\"state\": \"installed\"' \$L; then echo '\"state\": \"installed\"'; break; fi; if grep -q '\"state\": \"[^\"]*fail' \$L; then grep -o '\"errorText\": \"[^\"]*\"' \$L | head -2; echo INSTALL_FAILED; break; fi; done; rm -f /media/developer/temp/$NAME" 2>&1 || true
+ssh -n "${SSHO[@]}" "prisoner@$IP" "L=/tmp/claude_install.log; rm -f \$L; (timeout 170 luna-send-pub -i -f luna://com.webos.appInstallService/dev/install '{\"id\":\"com.ares.defaultName\",\"ipkUrl\":\"/media/developer/temp/$NAME\",\"subscribe\":true}' < /dev/null > \$L 2>&1 &); for i in \$(seq 1 80); do sleep 2; if grep -q '\"state\": \"installed\"' \$L; then echo '\"state\": \"installed\"'; break; fi; if grep -q '\"state\": \"[^\"]*fail' \$L; then grep -o '\"errorText\": \"[^\"]*\"' \$L | head -2; echo INSTALL_FAILED; break; fi; done; rm -f /media/developer/temp/$NAME" 2>&1 || true
 }
 OUT=$(install_once)
 if ! echo "$OUT" | grep -q '"installed"\|"state" *: *"installed"'; then
