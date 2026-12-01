@@ -3,6 +3,7 @@
 #include "appitem.view.h"
 
 #include <stddef.h>
+#include <sys/stat.h>
 
 #include "util/bus.h"
 #include "util/path.h"
@@ -293,6 +294,12 @@ static bool coverloader_filecache_get(coverloader_req_t *req) {
 #endif
     char path[4096];
     coverloader_cache_item_path(path, req);
+    // A tiny cached cover is a placeholder (e.g. Steam's ~2 KB grey library art): skip it so the
+    // host's current cover is fetched again instead of showing grey forever
+    struct stat st;
+    if (stat(path, &st) == 0 && st.st_size > 0 && st.st_size < 8 * 1024) {
+        return false;
+    }
     SDL_Surface *decoded = IMG_Load(path);
     if (!decoded) {
         commons_log_warn("CoverLoader", "Failed to load cover from %s: %s", path, IMG_GetError());
