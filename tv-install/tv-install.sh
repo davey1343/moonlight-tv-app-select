@@ -54,8 +54,9 @@ trap 'finish; rm -rf "$TMP"' EXIT
 
 NAME="claude_$(date +%s).ipk"
 echo "Copying $(du -h "$IPK" | cut -f1) to $TV ($IP)..."
-# webOS runs dropbear (no SFTP), so use the legacy scp protocol (-O)
-scp -O -P 9922 "${COMMON[@]}" "$IPK" "prisoner@$IP:/media/developer/temp/$NAME"
+# The TV has no scp/sftp, so stream the file through ssh
+push_ipk() { ssh "${SSHO[@]}" "prisoner@$IP" "mkdir -p /media/developer/temp && cat > /media/developer/temp/$NAME" < "$IPK"; }
+push_ipk || { echo "Copy to the TV failed"; exit 4; }
 echo "Installing..."
 install_once() {
 ssh "${SSHO[@]}" "prisoner@$IP" "timeout 180 luna-send-pub -i -f luna://com.webos.appInstallService/dev/install '{\"id\":\"com.ares.defaultName\",\"ipkUrl\":\"/media/developer/temp/$NAME\",\"subscribe\":true}' | while read -r l; do echo \"\$l\"; case \"\$l\" in *installed*|*failed*|*FAILED*) break;; esac; done; rm -f /media/developer/temp/$NAME" 2>&1 || true
@@ -63,7 +64,7 @@ ssh "${SSHO[@]}" "prisoner@$IP" "timeout 180 luna-send-pub -i -f luna://com.webo
 OUT=$(install_once)
 if ! echo "$OUT" | grep -q '"installed"\|"state" *: *"installed"'; then
   echo "First try didn't confirm - retrying in 10 s..."; sleep 10
-  scp -O -P 9922 "${COMMON[@]}" "$IPK" "prisoner@$IP:/media/developer/temp/$NAME" || true
+  push_ipk || true
   OUT=$(install_once)
 fi
 if echo "$OUT" | grep -q '"installed"\|"state" *: *"installed"'; then
