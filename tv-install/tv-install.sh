@@ -5,15 +5,26 @@
 #   tv-install.sh <living_room|office|IP> <ipk file or http(s) URL> [app id to launch afterwards]
 #
 # Keys: /config/.ssh/lgtv_<name> (unencrypted copy of the TV's Developer Mode key, made by tv-key-setup.sh).
+# If the TV doesn't answer (off / asleep), it is turned on through Home Assistant, the install is retried,
+# and the TV is turned off again afterwards. Needs the HA API from the Terminal add-on ($SUPERVISOR_TOKEN).
 set -euo pipefail
 TV="${1:?tv: living_room, office or an IP}"
 SRC="${2:?ipk file or URL}"
 LAUNCH="${3:-}"
+ON_BTN=""; MP=""
 case "$TV" in
-  living_room) IP=192.168.1.227; KEY=/config/.ssh/lgtv_living_room ;;   # USB Ethernet adapter
-  office)      IP=192.168.1.200; KEY=/config/.ssh/lgtv_office ;;
+  living_room) IP=192.168.1.227; KEY=/config/.ssh/lgtv_living_room       # USB Ethernet adapter
+               ON_BTN=button.living_room_lg_65_tv_turn_on; MP=media_player.living_room_lg_65_inch ;;
+  office)      IP=192.168.1.200; KEY=/config/.ssh/lgtv_office
+               ON_BTN=button.office_lg_55_inch_tv; MP=media_player.office_lg_55_inch_tv ;;
   *)           IP="$TV"; KEY="/config/.ssh/lgtv_${TV//./_}" ;;
 esac
+ha_call() {   # ha_call <domain> <service> <entity_id>
+  [ -n "${SUPERVISOR_TOKEN:-}" ] || { echo "(no HA API token - can't control the TV)"; return 1; }
+  curl -fsS -X POST -H "Authorization: Bearer $SUPERVISOR_TOKEN" -H "Content-Type: application/json" \
+       -d "{\"entity_id\":\"$3\"}" "http://supervisor/core/api/services/$1/$2" >/dev/null
+}
+tv_reachable() { timeout 5 bash -c "</dev/tcp/$IP/9922" 2>/dev/null; }
 [ -f "$KEY" ] || { echo "No key $KEY - run tv-key-setup.sh $TV first"; exit 2; }
 COMMON=(-i "$KEY" -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/config/.ssh/known_hosts_lgtv
         -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa -o ConnectTimeout=8)
@@ -27,12 +38,33 @@ if [[ "$SRC" == http* ]]; then
 else
   IPK="$SRC"
 fi
+TURNED_ON=0
+if ! tv_reachable; then
+  if [ -n "$ON_BTN" ]; then
+    echo "$TV TV isn't answering - turning it on..."
+    ha_call button press "$ON_BTN" && TURNED_ON=1
+    for i in $(seq 1 30); do sleep 3; tv_reachable && break; done
+    sleep 5   # let Developer Mode finish starting
+  fi
+  tv_reachable || { echo "$TV TV still not reachable on $IP:9922 (is Developer Mode on?)"; exit 3; }
+fi
+finish() { if [ "$TURNED_ON" = 1 ] && [ -n "$MP" ]; then echo "Turning $TV TV back off"; ha_call media_player turn_off "$MP" || true; fi; }
+trap 'finish; rm -rf "$TMP"' EXIT
+
 NAME="claude_$(date +%s).ipk"
 echo "Copying $(du -h "$IPK" | cut -f1) to $TV ($IP)..."
 # webOS runs dropbear (no SFTP), so use the legacy scp protocol (-O)
 scp -O -P 9922 "${COMMON[@]}" "$IPK" "prisoner@$IP:/media/developer/temp/$NAME"
 echo "Installing..."
-OUT=$(ssh "${SSHO[@]}" "prisoner@$IP" "timeout 180 luna-send-pub -i -f luna://com.webos.appInstallService/dev/install '{\"id\":\"com.ares.defaultName\",\"ipkUrl\":\"/media/developer/temp/$NAME\",\"subscribe\":true}' | while read -r l; do echo \"\$l\"; case \"\$l\" in *installed*|*failed*|*FAILED*) break;; esac; done; rm -f /media/developer/temp/$NAME" 2>&1 || true)
+install_once() {
+ssh "${SSHO[@]}" "prisoner@$IP" "timeout 180 luna-send-pub -i -f luna://com.webos.appInstallService/dev/install '{\"id\":\"com.ares.defaultName\",\"ipkUrl\":\"/media/developer/temp/$NAME\",\"subscribe\":true}' | while read -r l; do echo \"\$l\"; case \"\$l\" in *installed*|*failed*|*FAILED*) break;; esac; done; rm -f /media/developer/temp/$NAME" 2>&1 || true
+}
+OUT=$(install_once)
+if ! echo "$OUT" | grep -q '"installed"\|"state" *: *"installed"'; then
+  echo "First try didn't confirm - retrying in 10 s..."; sleep 10
+  scp -O -P 9922 "${COMMON[@]}" "$IPK" "prisoner@$IP:/media/developer/temp/$NAME" || true
+  OUT=$(install_once)
+fi
 if echo "$OUT" | grep -q '"installed"\|"state" *: *"installed"'; then
   echo "Installed OK on $TV"
 else
