@@ -160,6 +160,10 @@ static bool read_event(const SDL_Event *event, lv_drv_sdl_key_t *state) {
         case NAVKEY_ALTERNATIVE:
             state->key = LV_KEY_BACKSPACE;
             break;
+        case NAVKEY_START:
+            // Options / Start: opens the controller type picker on a game tile
+            state->key = LV_KEY_HOME;
+            break;
         default:
             switch (event->type) {
                 case SDL_KEYDOWN:

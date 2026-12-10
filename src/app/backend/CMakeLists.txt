@@ -13,6 +13,7 @@ target_sources(moonlight-lib PRIVATE
         pcmanager/worker/wol.c
         pcmanager/worker/manual_add.c
         pcmanager/worker/update.c
-        apploader/apploader.c)
+        apploader/apploader.c
+        gamepad_type.c)
 
 add_subdirectory(pcmanager)

@@ -4,6 +4,11 @@
 #include "gen/fav_indicator.h"
 #include "gen/defcover.h"
 #include "gen/material_icons_regular_ttf.h"
+#include "gen/pad_ds5.h"
+#include "gen/pad_ds4.h"
+#include "gen/pad_xbox.h"
+#include "gen/pad_xbox_one.h"
+#include "gen/pad_switch.h"
 
 const lv_sdl_img_data_t lv_sdl_img_data_logo_96 = {
         .type = LV_SDL_IMG_TYPE_CONST_PTR,
@@ -25,3 +30,33 @@ const lv_sdl_img_data_t lv_sdl_img_data_defcover = {
 
 const unsigned char *res_mat_iconfont_data = ttf_material_icons_regular_data;
 const unsigned int res_mat_iconfont_size = ttf_material_icons_regular_size;
+
+const lv_sdl_img_data_t lv_sdl_img_data_pad_ds5 = {
+        .type = LV_SDL_IMG_TYPE_CONST_PTR,
+        .data.constptr = res_pad_ds5_data,
+        .data_len = res_pad_ds5_size,
+};
+
+const lv_sdl_img_data_t lv_sdl_img_data_pad_ds4 = {
+        .type = LV_SDL_IMG_TYPE_CONST_PTR,
+        .data.constptr = res_pad_ds4_data,
+        .data_len = res_pad_ds4_size,
+};
+
+const lv_sdl_img_data_t lv_sdl_img_data_pad_xbox = {
+        .type = LV_SDL_IMG_TYPE_CONST_PTR,
+        .data.constptr = res_pad_xbox_data,
+        .data_len = res_pad_xbox_size,
+};
+
+const lv_sdl_img_data_t lv_sdl_img_data_pad_xbox_one = {
+        .type = LV_SDL_IMG_TYPE_CONST_PTR,
+        .data.constptr = res_pad_xbox_one_data,
+        .data_len = res_pad_xbox_one_size,
+};
+
+const lv_sdl_img_data_t lv_sdl_img_data_pad_switch = {
+        .type = LV_SDL_IMG_TYPE_CONST_PTR,
+        .data.constptr = res_pad_switch_data,
+        .data_len = res_pad_switch_size,
+};

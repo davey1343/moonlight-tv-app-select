@@ -2,7 +2,6 @@
 
 #include "util/i18n.h"
 #include "util/font.h"
-#include "hints.h"
 
 #include "lvgl/ext/lv_child_group.h"
 #include "lvgl/theme/lv_theme_moonlight.h"
@@ -24,7 +23,9 @@ lv_obj_t *streaming_scene_create(lv_fragment_t *self, lv_obj_t *parent) {
     lv_obj_t *hint = lv_label_create(obj);
     lv_obj_set_style_pad_all(hint, LV_DPX(20), 0);
     lv_obj_align(hint, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
-    lv_label_set_text_fmt(hint, locstr("Hint: %s"), hints_obtain());
+    // Moonlight's rotating tips are not shown any more (the launch card replaces them)
+    lv_label_set_text(hint, "");
+    lv_obj_add_flag(hint, LV_OBJ_FLAG_HIDDEN);
     controller->hint = hint;
 
     lv_obj_t *overlay = lv_obj_create(obj);
@@ -234,6 +235,7 @@ static lv_obj_t *shortcuts_panel(lv_obj_t *parent, int width) {
     shortcut_row(panel, locstr("Open this menu"), "L1 + R1 + Create + Options");
     shortcut_row(panel, locstr("Performance bar on/off"), "L1 + L3");
     shortcut_row(panel, locstr("Mouse mode on/off"), "L1 + R3");
+    shortcut_row(panel, locstr("RivaTuner overlay on/off (Ctrl+F1)"), "L1 + R1 + Up");
     shortcut_row(panel, locstr("Back to the game"), "Circle");
     shortcut_row(panel, locstr("Leave, game keeps running"), locstr("Disconnect"));
     shortcut_row(panel, locstr("Close the game on the PC"), locstr("Quit game"));

@@ -15,9 +15,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <stdint.h>
 #include "logging.h"
 #include "stream/stats_reporter.h"
 #include "ui/common/controller_hint.h"
+#include "backend/gamepad_type.h"
 #include <assert.h>
 
 #include "lvgl/lv_ext_utils.h"
@@ -60,6 +62,14 @@ static void launcher_toggle_fav(apps_fragment_t *controller, const apploader_ite
 static void launcher_toggle_hidden(apps_fragment_t *controller, const apploader_item_t *app);
 
 static void launcher_quit_game(apps_fragment_t *controller);
+
+static void launcher_pick_gamepad(apps_fragment_t *controller, const apploader_item_t *app);
+
+static void applist_key_cb(lv_event_t *event);
+
+static void gamepad_picker_click_cb(lv_event_t *event);
+
+static void gamepad_picker_cancel_cb(lv_event_t *event);
 
 static void applist_focus_enter(lv_event_t *event);
 
@@ -268,6 +278,7 @@ static void on_view_created(lv_fragment_t *self, lv_obj_t *view) {
     lv_obj_t *applist = controller->applist;
     lv_obj_add_event_cb(applist, item_click_cb, LV_EVENT_SHORT_CLICKED, controller);
     lv_obj_add_event_cb(applist, item_longpress_cb, LV_EVENT_LONG_PRESSED, controller);
+    lv_obj_add_event_cb(applist, applist_key_cb, LV_EVENT_KEY, controller);
     lv_obj_add_event_cb(applist, applist_focus_enter, LV_EVENT_FOCUSED, controller);
     lv_obj_add_event_cb(applist, applist_focus_leave, LV_EVENT_DEFOCUSED, controller);
     lv_obj_add_event_cb(applist, applist_focus_leave, LV_EVENT_LEAVE, controller);
@@ -637,17 +648,172 @@ static void item_longpress_cb(lv_event_t *event) {
     open_context_menu(controller, (appitem_viewholder_t *) lv_obj_get_user_data(target));
 }
 
-static void launcher_launch_game(apps_fragment_t *controller, const apploader_item_t *app) {
-    LV_ASSERT(app->base.id != 0);
+typedef struct {
+    app_t *global;
+    uuidstr_t uuid;
+    char *name;
+    int id;
+    int hdr;
+} pending_launch_t;
+
+static bool launch_pending = false;
+
+/* Main thread, once Vibepollo has the game's controller type (or gave up): start streaming */
+static void launch_after_gamepad(bool ok, void *userdata) {
+    pending_launch_t *pending = userdata;
+    launch_pending = false;
+    if (!ok && gamepad_type_api_configured()) {
+        commons_log_warn("Apps", "Couldn't set the controller type for %s, starting anyway", pending->name);
+    }
+    APP_LIST app;
+    memset(&app, 0, sizeof(app));
+    app.name = pending->name;
+    app.id = pending->id;
+    app.hdr = pending->hdr;
     streaming_scene_arg_t args = {
-            .global = controller->global,
-            .uuid = controller->uuid,
-            .app = app->base,
+            .global = pending->global,
+            .uuid = pending->uuid,
+            .app = app,
     };
-    app_ui_t *ui = &controller->global->ui;
+    app_ui_t *ui = &pending->global->ui;
     lv_fragment_t *fragment = lv_fragment_create(&streaming_controller_class, &args);
     lv_obj_t *const *container = lv_fragment_get_container(lv_fragment_manager_get_top(ui->fm));
     lv_fragment_manager_push(ui->fm, fragment, container);
+    free(pending->name);
+    free(pending);
+}
+
+static void launcher_launch_game(apps_fragment_t *controller, const apploader_item_t *app) {
+    LV_ASSERT(app->base.id != 0);
+    if (launch_pending) {
+        return;
+    }
+    pending_launch_t *pending = calloc(1, sizeof(pending_launch_t));
+    pending->global = controller->global;
+    pending->uuid = controller->uuid;
+    pending->name = strdup(app->base.name != NULL ? app->base.name : "");
+    pending->id = app->base.id;
+    pending->hdr = app->base.hdr;
+    launch_pending = true;
+
+    controller_hint_set_app(pending->name, &pending->uuid, pending->id);
+    controller_hint_show();
+    if (gamepad_type_api_configured()) {
+        char status[192];
+        snprintf(status, sizeof(status), "Setting up the %s controller\u2026",
+                 gamepad_type_name(gamepad_type_effective(pending->name)));
+        controller_hint_set_status(status);
+        gamepad_type_apply(pending->name, launch_after_gamepad, pending);
+    } else {
+        launch_after_gamepad(false, pending);
+    }
+}
+
+/* ---- Per-game controller type (Options button on a tile, or the long-press menu) ---- */
+
+typedef struct {
+    apps_fragment_t *controller;
+    int app_id;
+} gamepad_picker_t;
+
+static void launcher_pick_gamepad(apps_fragment_t *controller, const apploader_item_t *app) {
+    gamepad_type_t current = gamepad_type_get(app->base.name);
+    char title[300];
+    snprintf(title, sizeof(title), "Controller for %s", app->base.name);
+    lv_obj_t *msgbox = lv_msgbox_create(NULL, title, NULL, NULL, false);
+    gamepad_picker_t *picker = malloc(sizeof(gamepad_picker_t));
+    picker->controller = controller;
+    picker->app_id = app->base.id;
+    lv_obj_set_user_data(msgbox, picker);
+    lv_obj_t *content = lv_msgbox_get_content(msgbox);
+    lv_obj_add_flag(content, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
+    lv_obj_add_event_cb(content, gamepad_picker_cancel_cb, LV_EVENT_CANCEL, controller);
+    lv_obj_add_event_cb(content, gamepad_picker_click_cb, LV_EVENT_SHORT_CLICKED, controller);
+
+    lv_obj_t *focus = NULL;
+    for (int i = 0; i < GAMEPAD_TYPE_COUNT; i++) {
+        char label[96];
+        if (i == GAMEPAD_TYPE_DEFAULT) {
+            snprintf(label, sizeof(label), "Default (%s)", gamepad_type_name(gamepad_type_default()));
+        } else {
+            snprintf(label, sizeof(label), "%s", gamepad_type_name((gamepad_type_t) i));
+        }
+        if (i == (int) current) {
+            strncat(label, "  \u2022 current", sizeof(label) - strlen(label) - 1);
+        }
+        lv_obj_t *btn = lv_list_add_btn(content, NULL, label);
+        lv_obj_add_flag(btn, LV_OBJ_FLAG_EVENT_BUBBLE);
+        lv_obj_set_user_data(btn, (void *) (intptr_t) (i + 1));
+        if (i == (int) current) {
+            focus = btn;
+        }
+    }
+    if (!gamepad_type_api_configured()) {
+        lv_obj_t *note = lv_label_create(content);
+        lv_obj_set_width(note, LV_PCT(100));
+        lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+        lv_obj_set_style_text_font(note, lv_theme_get_font_small(content), 0);
+        lv_obj_set_style_text_opa(note, LV_OPA_60, 0);
+        lv_label_set_text(note, "Vibepollo isn't set up on this TV yet, so the choice is saved but not applied.");
+    }
+    lv_obj_t *cancel_btn = lv_list_add_btn(content, NULL, locstr("Cancel"));
+    lv_obj_add_flag(cancel_btn, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_center(msgbox);
+    if (focus != NULL) {
+        lv_group_focus_obj(focus);
+    }
+}
+
+static void gamepad_picker_close(lv_obj_t *mbox) {
+    free(lv_obj_get_user_data(mbox));
+    lv_obj_set_user_data(mbox, NULL);
+    lv_msgbox_close_async(mbox);
+}
+
+static void gamepad_picker_cancel_cb(lv_event_t *e) {
+    lv_obj_t *target = lv_event_get_target(e);
+    if (target->parent != lv_event_get_current_target(e)) { return; }
+    gamepad_picker_close(lv_event_get_current_target(e)->parent);
+}
+
+static void gamepad_picker_click_cb(lv_event_t *e) {
+    lv_obj_t *target = lv_event_get_target(e);
+    lv_obj_t *current_target = lv_event_get_current_target(e);
+    if (target->parent != current_target) { return; }
+    lv_obj_t *mbox = current_target->parent;
+    gamepad_picker_t *picker = lv_obj_get_user_data(mbox);
+    intptr_t choice = (intptr_t) lv_obj_get_user_data(target);
+    if (picker != NULL && choice > 0) {
+        apps_fragment_t *self = picker->controller;
+        const apploader_item_t *app = apploader_list_item_by_id(self->apploader_apps, picker->app_id);
+        if (app != NULL) {
+            gamepad_type_set(app->base.name, (gamepad_type_t) (choice - 1));
+            lv_obj_invalidate(self->applist);
+        }
+    }
+    gamepad_picker_close(mbox);
+}
+
+/* Options (Start) on a controller, or Home on a keyboard: pick the controller type for the focused game */
+static void applist_key_cb(lv_event_t *event) {
+    apps_fragment_t *controller = lv_event_get_user_data(event);
+    if (lv_event_get_target(event) != controller->applist || lv_event_get_key(event) != LV_KEY_HOME) {
+        return;
+    }
+    int index = lv_gridview_get_focused_index(controller->applist);
+    if (index < 0 || controller->apploader_apps == NULL) {
+        return;
+    }
+    lv_obj_t *view = lv_gridview_get_item_view(controller->applist, index);
+    if (view == NULL) {
+        return;
+    }
+    appitem_viewholder_t *holder = lv_obj_get_user_data(view);
+    const apploader_item_t *app = apploader_list_item_by_id(controller->apploader_apps, holder->app_id);
+    if (app != NULL) {
+        launcher_pick_gamepad(controller, app);
+    }
 }
 
 static void launcher_toggle_fav(apps_fragment_t *controller, const apploader_item_t *app) {
@@ -810,6 +976,10 @@ static void open_context_menu(apps_fragment_t *fragment, appitem_viewholder_t *h
     lv_obj_add_flag(hide_btn, LV_OBJ_FLAG_EVENT_BUBBLE);
     lv_obj_set_user_data(hide_btn, launcher_toggle_hidden);
 
+    lv_obj_t *pad_btn = lv_list_add_btn(content, NULL, "Controller type");
+    lv_obj_add_flag(pad_btn, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_set_user_data(pad_btn, launcher_pick_gamepad);
+
     lv_obj_t *info_btn = lv_list_add_btn(content, NULL, locstr("Info"));
     lv_obj_add_flag(info_btn, LV_OBJ_FLAG_EVENT_BUBBLE);
     lv_obj_set_user_data(info_btn, app_detail_dialog);
@@ -844,6 +1014,8 @@ static void context_menu_click_cb(lv_event_t *e) {
         launcher_toggle_hidden(self, app);
     } else if (lv_obj_get_user_data(target) == app_detail_dialog) {
         app_detail_dialog(self, app);
+    } else if (lv_obj_get_user_data(target) == launcher_pick_gamepad) {
+        launcher_pick_gamepad(self, app);
     }
     lv_msgbox_close_async(mbox);
 }
@@ -940,6 +1112,13 @@ static bool def_app_wait_show(apps_fragment_t *fragment) {
              fragment->def_app_name != NULL ? fragment->def_app_name : "Your game", reason,
              fragment->def_app_wait_count + 1, DEF_APP_WAIT_MAX_TRIES);
     show_error(fragment, title, hint, detail[0] ? detail : NULL);
+    // The launch card covers this screen and shows the same thing in one line
+    {
+        char status[192];
+        snprintf(status, sizeof(status), "Waiting for %s\u2026 (%s)", host, reason);
+        controller_hint_show();
+        controller_hint_set_status(status);
+    }
     // Report every third try (def_app_reported holds count + 1 so the first try is reported too)
     if (fragment->def_app_wait_count % 3 == 0 && fragment->def_app_wait_count + 1 != fragment->def_app_reported) {
         fragment->def_app_reported = fragment->def_app_wait_count + 1;

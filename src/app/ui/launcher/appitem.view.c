@@ -1,5 +1,6 @@
 #include "appitem.view.h"
 #include "res.h"
+#include "backend/gamepad_type.h"
 
 #include "draw/sdl/lv_draw_sdl_utils.h"
 #include "lvgl/theme/lv_theme_moonlight.h"
@@ -125,18 +126,50 @@ static void appitem_draw_decor(lv_event_t *e) {
     lv_obj_t *target = lv_event_get_target(e);
     appitem_viewholder_t *holder = lv_obj_get_user_data(target);
     const apploader_item_t *item = apploader_list_item_by_id(holder->controller->apploader_apps, holder->app_id);
-    if (item == NULL || !item->fav) {
+    if (item == NULL) {
         return;
     }
-    lv_area_t coords;
-    lv_obj_get_coords(target, &coords);
-    lv_area_set_width(&coords, LV_DPX(48));
-    lv_area_set_height(&coords, LV_DPX(48));
-
-    lv_draw_img_dsc_t dsc;
-    lv_draw_img_dsc_init(&dsc);
     lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
-    lv_draw_img(ctx, &dsc, &coords, &styles->fav_indicator_src);
+    lv_area_t tile;
+    lv_obj_get_coords(target, &tile);
+    if (item->fav) {
+        lv_area_t coords = tile;
+        lv_area_set_width(&coords, LV_DPX(48));
+        lv_area_set_height(&coords, LV_DPX(48));
+
+        lv_draw_img_dsc_t dsc;
+        lv_draw_img_dsc_init(&dsc);
+        lv_draw_img(ctx, &dsc, &coords, &styles->fav_indicator_src);
+    }
+
+    // Controller badge, bottom right above the title, for games with their own controller type
+    const lv_img_dsc_t *badge = gamepad_type_badge(gamepad_type_get(item->base.name), false);
+    if (badge != NULL) {
+        lv_coord_t pad = LV_DPX(6);
+        const lv_font_t *font = lv_obj_get_style_text_font(holder->title, 0);
+        lv_coord_t title_space = lv_dpx(20) + (font != NULL ? font->line_height : LV_DPX(20)) + LV_DPX(4);
+        lv_area_t bg;
+        bg.x2 = tile.x2 - LV_DPX(8);
+        bg.x1 = bg.x2 - badge->header.w - pad * 2 + 1;
+        bg.y2 = tile.y2 - title_space;
+        bg.y1 = bg.y2 - badge->header.h - pad * 2 + 1;
+        lv_draw_rect_dsc_t rect;
+        lv_draw_rect_dsc_init(&rect);
+        rect.bg_color = lv_color_black();
+        rect.bg_opa = LV_OPA_50;
+        rect.radius = LV_DPX(8);
+        lv_draw_rect(ctx, &rect, &bg);
+
+        lv_area_t icon;
+        icon.x1 = bg.x1 + pad;
+        icon.y1 = bg.y1 + pad;
+        icon.x2 = icon.x1 + badge->header.w - 1;
+        icon.y2 = icon.y1 + badge->header.h - 1;
+        lv_draw_img_dsc_t dsc;
+        lv_draw_img_dsc_init(&dsc);
+        dsc.opa = LV_OPA_70;
+        lv_draw_img(ctx, &dsc, &icon, badge);
+    }
 }
 
 static void appitem_selected(lv_event_t *e) {

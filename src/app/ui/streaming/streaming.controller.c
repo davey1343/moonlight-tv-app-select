@@ -200,9 +200,17 @@ static bool on_event(lv_fragment_t *self, int code, void *userdata) {
             }
             lv_obj_set_width(controller->progress, LV_DPX(300));
             lv_obj_set_height(controller->progress, LV_DPX(100));
+            // The launch card shows the status instead of Moonlight's own "Connecting..." box and tips
+            lv_obj_add_flag(controller->progress->parent, LV_OBJ_FLAG_HIDDEN);
             lv_obj_add_flag(controller->overlay, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_clear_flag(controller->hint, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(controller->hint, LV_OBJ_FLAG_HIDDEN);
             controller_hint_show();
+            {
+                char status[192];
+                snprintf(status, sizeof(status), "Connecting to %s\u2026",
+                             controller->host_name[0] ? controller->host_name : "your PC");
+                controller_hint_set_status(status);
+            }
             return true;
         }
         case USER_STREAM_OPEN: {
@@ -215,8 +223,8 @@ static bool on_event(lv_fragment_t *self, int code, void *userdata) {
             controller->stream_open = true;
             hud_apply_visibility(controller);
             stats_reporter_stream_started(controller->host_name, controller->app_name);
-            // Keep the "press Square/Circle" reminder up for the first few seconds of the game
-            controller_hint_hide_after(12000);
+            // Shrink the launch card to a small reminder at the bottom for the first few seconds of the game
+            controller_hint_stream_started();
             break;
         }
         case USER_STREAM_CLOSE: {
@@ -231,6 +239,8 @@ static bool on_event(lv_fragment_t *self, int code, void *userdata) {
             break;
         }
         case USER_STREAM_FINISHED: {
+            // Never leave the launch card covering an error message
+            controller_hint_hide_after(0);
             if (controller->progress) {
                 lv_msgbox_close(controller->progress);
                 controller->progress = NULL;
