@@ -391,15 +391,31 @@ class GamesLibraryCard extends HTMLElement {
     tp.querySelector('.dot').classList.toggle('ok', !!ok);
   }
 
-  _padConnect() {
+  async _padConnect() {
     this._padWanted = true;
-    if (location.protocol === 'https:') {
-      this._padStatus('The touchpad only works on home Wi-Fi: open Home Assistant at http://192.168.1.133:8123');
-      return;
-    }
-    if (this._ws && this._ws.readyState <= 1) return;
-    const url = (this._config.touchpad_url || 'ws://192.168.1.103:9876/') + '?k=' + encodeURIComponent(this._config.touchpad_key);
+    if ((this._ws && this._ws.readyState <= 1) || this._padConnecting) return;
     this._padStatus('Connecting to BEAST…');
+    let url;
+    if (this._config.touchpad_relay !== false) {
+      // Through Home Assistant (custom_components/beastpad): works on the app's secure/Tailscale address too
+      this._padConnecting = true;
+      try {
+        const signed = await this._hass.callWS({ type: 'auth/sign_path', path: '/api/beastpad', expires: 60 });
+        url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + signed.path;
+      } catch (e) {
+        this._padStatus('Touchpad relay not available in Home Assistant: ' + (e.message || e));
+        return;
+      } finally {
+        this._padConnecting = false;
+      }
+      if (!this._padWanted) return;
+    } else {
+      if (location.protocol === 'https:') {
+        this._padStatus('The touchpad only works on home Wi-Fi: open Home Assistant at http://192.168.1.133:8123');
+        return;
+      }
+      url = (this._config.touchpad_url || 'ws://192.168.1.105:9876/') + '?k=' + encodeURIComponent(this._config.touchpad_key);
+    }
     let ws;
     try { ws = new WebSocket(url); } catch (e) { this._padStatus('Couldn\'t connect: ' + e.message); return; }
     this._ws = ws;
