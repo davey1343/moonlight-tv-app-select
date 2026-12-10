@@ -540,7 +540,16 @@ static void appload_started(void *userdata) {
     update_view_state(fragment);
 }
 
+/* Controller types read from Vibepollo: redraw the badges */
+static void gamepad_types_refreshed(bool ok, void *userdata) {
+    LV_UNUSED(userdata);
+    if (ok && current_instance != NULL && current_instance->applist != NULL) {
+        lv_obj_invalidate(current_instance->applist);
+    }
+}
+
 static void appload_loaded(apploader_list_t *apps, void *userdata) {
+    gamepad_type_refresh(gamepad_types_refreshed, NULL);
     apps_fragment_t *fragment = userdata;
     if (!fragment->base.managed->obj_created || fragment->base.managed->destroying_obj) {
         return;
