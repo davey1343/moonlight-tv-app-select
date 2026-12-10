@@ -44,8 +44,10 @@ script:
         name: Game
         description: The game's name, as in Vibepollo / the Games page
         required: true
+        example: Dodo Duckie
         selector:
-          text: {}
+          text:
+            multiline: false
       controller:
         name: Controller
         required: true
