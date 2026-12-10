@@ -1,0 +1,110 @@
+# Per-game controller type, stored in Vibepollo (each app's "gamepad" field: vhf_ds5, vhf_xbox, ... or "default").
+# Moonlight on the TVs reads it before every launch and writes it from its own picker (Options on a game tile),
+# so whatever is set here is what the TV uses, however the game is started.
+#
+# Needs in secrets.yaml:  vibepollo_auth: "Bearer <Vibepollo API token: /api/apps GET+POST>"
+# Install: /config/packages/game_controllers.yaml, then restart Home Assistant (rest_command needs a restart).
+
+rest_command:
+  vibepollo_get_apps:
+    url: https://192.168.1.105:47990/api/apps
+    method: GET
+    headers:
+      Authorization: !secret vibepollo_auth
+    verify_ssl: false
+    timeout: 8
+  vibepollo_csrf:
+    url: https://192.168.1.105:47990/api/csrf-token
+    method: GET
+    headers:
+      Authorization: !secret vibepollo_auth
+    verify_ssl: false
+    timeout: 8
+  vibepollo_save_app:
+    url: https://192.168.1.105:47990/api/apps
+    method: POST
+    headers:
+      Authorization: !secret vibepollo_auth
+      X-CSRF-Token: "{{ csrf }}"
+      Content-Type: application/json
+    payload: "{{ app | to_json }}"
+    verify_ssl: false
+    timeout: 8
+
+script:
+  game_set_controller:
+    alias: Gaming – set a game's controller type
+    description: >-
+      Saves which controller Vibepollo should pretend to be for a game (stored on the game's Vibepollo app, so
+      Moonlight on the TV picks it up whenever the game starts). BEAST must be on.
+    icon: mdi:controller
+    mode: queued
+    fields:
+      game:
+        name: Game
+        description: The game's name, as in Vibepollo / the Games page
+        required: true
+        selector:
+          text: {}
+      controller:
+        name: Controller
+        required: true
+        default: default
+        selector:
+          select:
+            options:
+              - value: default
+                label: Default (Xbox)
+              - value: ds5
+                label: DualSense
+              - value: ds4
+                label: DualShock 4
+              - value: xbox
+                label: Xbox Series
+              - value: xbox_one
+                label: Xbox One
+              - value: switch
+                label: Switch Pro
+    sequence:
+      - variables:
+          value: "{{ 'default' if controller in ['default', '', none] else 'vhf_' ~ controller }}"
+      - action: rest_command.vibepollo_get_apps
+        response_variable: apps_resp
+      - variables:
+          target: >-
+            {%- set ns = namespace(a=none) -%}
+            {%- for a in (apps_resp.content.apps if apps_resp.content is mapping else []) -%}
+            {%- if ns.a is none and (a.name | lower) == (game | lower) -%}{%- set ns.a = a -%}{%- endif -%}
+            {%- endfor -%}
+            {{ ns.a }}
+      - if:
+          - condition: template
+            value_template: "{{ target is not mapping }}"
+        then:
+          - stop: "{{ game }} isn't an app in Vibepollo (or BEAST is off)"
+            error: true
+      - variables:
+          new_app: >-
+            {%- set ns = namespace(d={}) -%}
+            {%- for k, v in target.items() if k not in ['index', 'id', 'gamepad'] -%}
+            {%- set ns.d = dict(ns.d, **{k: v}) -%}
+            {%- endfor -%}
+            {{ dict(ns.d, gamepad=value) }}
+      - action: rest_command.vibepollo_csrf
+        response_variable: csrf_resp
+      - action: rest_command.vibepollo_save_app
+        data:
+          csrf: "{{ csrf_resp.content.csrf_token }}"
+          app: "{{ new_app }}"
+        response_variable: save_resp
+      - if:
+          - condition: template
+            value_template: "{{ save_resp.status != 200 }}"
+        then:
+          - stop: "Vibepollo didn't save it (HTTP {{ save_resp.status }})"
+            error: true
+      # Ask BEAST to resend the game list so the Games page shows it everywhere
+      - action: button.press
+        target:
+          entity_id: button.beast_refresh_game_list
+        continue_on_error: true
