@@ -7,7 +7,9 @@
 #include <SDL.h>
 #include <curl/curl.h>
 
+#include "app.h"
 #include "app_launch.h"
+#include "util/path.h"
 #include "logging.h"
 
 #define REPORT_QUEUE_SIZE 16
@@ -26,12 +28,64 @@ static Uint32 last_stats_ticks = 0;
 static char current_host[128];
 static char current_app[256];
 
+static void remember_url(const char *url);
+
 static const char *report_url() {
     const app_launch_params_t *params = app_launch_params_current();
     if (params == NULL || params->report_url == NULL || params->report_url[0] == '\0') {
         return NULL;
     }
+    remember_url(params->report_url);
     return params->report_url;
+}
+
+/* ---- Last Home Assistant URL, kept for when Moonlight is opened from the TV ---- */
+
+static char saved_url[512];
+static bool saved_url_loaded = false;
+
+static char *saved_url_path() {
+    if (global == NULL || global->settings.conf_dir == NULL) {
+        return NULL;
+    }
+    return path_join(global->settings.conf_dir, "ha_report_url.txt");
+}
+
+static void remember_url(const char *url) {
+    if (saved_url_loaded && strcmp(saved_url, url) == 0) {
+        return;
+    }
+    snprintf(saved_url, sizeof(saved_url), "%s", url);
+    saved_url_loaded = true;
+    char *path = saved_url_path();
+    FILE *f = path != NULL ? fopen(path, "w") : NULL;
+    if (f != NULL) {
+        fputs(saved_url, f);
+        fclose(f);
+    }
+    free(path);
+}
+
+static const char *any_report_url() {
+    const char *url = report_url();
+    if (url != NULL) {
+        return url;
+    }
+    if (!saved_url_loaded) {
+        saved_url_loaded = true;
+        saved_url[0] = '\0';
+        char *path = saved_url_path();
+        FILE *f = path != NULL ? fopen(path, "r") : NULL;
+        if (f != NULL) {
+            if (fgets(saved_url, sizeof(saved_url), f) == NULL) {
+                saved_url[0] = '\0';
+            }
+            fclose(f);
+            saved_url[strcspn(saved_url, "\r\n")] = '\0';
+        }
+        free(path);
+    }
+    return saved_url[0] != '\0' ? saved_url : NULL;
 }
 
 static size_t discard_body(void *ptr, size_t size, size_t nmemb, void *userdata) {
@@ -265,4 +319,49 @@ void stats_reporter_app_closing() {
         curl_easy_cleanup(curl);
     }
     free(payload);
+}
+
+static int shutdown_worker(void *arg) {
+    char *url = arg;
+    char *payload = format_event("pc_shutdown", NULL);
+    CURL *curl = curl_easy_init();
+    if (curl != NULL && payload != NULL) {
+        struct curl_slist *headers = curl_slist_append(NULL, "Content-Type: application/json");
+        curl_easy_setopt(curl, CURLOPT_URL, url);
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDS, payload);
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, (long) REPORT_TIMEOUT_MS);
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, (long) REPORT_TIMEOUT_MS);
+        curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, discard_body);
+        CURLcode res = curl_easy_perform(curl);
+        if (res != CURLE_OK) {
+            commons_log_warn("Reporter", "PC shutdown request failed: %s", curl_easy_strerror(res));
+        } else {
+            commons_log_info("Reporter", "PC shutdown requested");
+        }
+        curl_slist_free_all(headers);
+    }
+    if (curl != NULL) {
+        curl_easy_cleanup(curl);
+    }
+    free(payload);
+    free(url);
+    return 0;
+}
+
+bool stats_reporter_request_pc_shutdown() {
+    const char *url = any_report_url();
+    if (url == NULL) {
+        commons_log_warn("Reporter", "PC shutdown: no Home Assistant URL known");
+        return false;
+    }
+    char *copy = strdup(url);
+    SDL_Thread *thread = copy != NULL ? SDL_CreateThread(shutdown_worker, "pc-shutdown", copy) : NULL;
+    if (thread == NULL) {
+        free(copy);
+        return false;
+    }
+    SDL_DetachThread(thread);
+    return true;
 }

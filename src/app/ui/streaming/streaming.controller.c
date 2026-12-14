@@ -21,6 +21,8 @@ static void exit_streaming(lv_event_t *event);
 
 static void suspend_streaming(lv_event_t *event);
 
+static void shutdown_pc(lv_event_t *event);
+
 static void open_keyboard(lv_event_t *event);
 
 static void toggle_vmouse(lv_event_t *event);
@@ -275,6 +277,7 @@ static void on_view_created(lv_fragment_t *self, lv_obj_t *view) {
     lv_obj_add_event_cb(controller->suspend_btn, suspend_streaming, LV_EVENT_CLICKED, self);
     lv_obj_add_event_cb(controller->kbd_btn, open_keyboard, LV_EVENT_CLICKED, self);
     lv_obj_add_event_cb(controller->vmouse_btn, toggle_vmouse, LV_EVENT_CLICKED, self);
+    lv_obj_add_event_cb(controller->shutdown_btn, shutdown_pc, LV_EVENT_CLICKED, self);
     lv_obj_add_event_cb(controller->base.obj, hide_overlay, LV_EVENT_CLICKED, self);
     lv_obj_add_event_cb(controller->overlay, overlay_key_cb, LV_EVENT_KEY, controller);
     lv_obj_add_event_cb(controller->base.obj, hide_overlay, LV_EVENT_CANCEL, controller);
@@ -327,6 +330,10 @@ static void on_delete_obj(lv_fragment_t *self, lv_obj_t *view) {
         lv_obj_del(controller->stats);
     }
     app_input_set_group(&controller->global->ui.input, NULL);
+    if (controller->shutdown_arm_timer != NULL) {
+        lv_timer_del(controller->shutdown_arm_timer);
+        controller->shutdown_arm_timer = NULL;
+    }
     lv_group_del(controller->group);
 
 #if !defined(TARGET_WEBOS)
@@ -348,6 +355,38 @@ static void exit_streaming(lv_event_t *event) {
 static void suspend_streaming(lv_event_t *event) {
     streaming_controller_t *self = lv_event_get_user_data(event);
     session_interrupt(self->global->session, false, STREAMING_INTERRUPT_USER);
+}
+
+static void shutdown_disarm(streaming_controller_t *self) {
+    if (self->shutdown_arm_timer != NULL) {
+        lv_timer_del(self->shutdown_arm_timer);
+        self->shutdown_arm_timer = NULL;
+    }
+    lv_label_set_text(self->shutdown_lbl, locstr("Shut down PC"));
+}
+
+static void shutdown_arm_expired(lv_timer_t *timer) {
+    streaming_controller_t *self = timer->user_data;
+    self->shutdown_arm_timer = NULL;
+    lv_label_set_text(self->shutdown_lbl, locstr("Shut down PC"));
+}
+
+/* First press arms it for 5 s ("Press again to shut down"), the second press does it. */
+static void shutdown_pc(lv_event_t *event) {
+    streaming_controller_t *self = lv_event_get_user_data(event);
+    if (self->shutdown_arm_timer == NULL) {
+        lv_label_set_text(self->shutdown_lbl, locstr("Press again to shut down"));
+        self->shutdown_arm_timer = lv_timer_create(shutdown_arm_expired, 5000, self);
+        lv_timer_set_repeat_count(self->shutdown_arm_timer, 1);
+        return;
+    }
+    shutdown_disarm(self);
+    if (!stats_reporter_request_pc_shutdown()) {
+        lv_label_set_text(self->shutdown_lbl, locstr("No Home Assistant link"));
+        return;
+    }
+    // Close the game cleanly; Home Assistant waits a few seconds before turning the PC off
+    session_interrupt(self->global->session, true, STREAMING_INTERRUPT_USER);
 }
 
 static void open_keyboard(lv_event_t *event) {

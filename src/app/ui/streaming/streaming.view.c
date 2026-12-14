@@ -112,6 +112,16 @@ lv_obj_t *streaming_scene_create(lv_fragment_t *self, lv_obj_t *parent) {
     lv_obj_add_style(exit_lbl, &controller->overlay_button_label_style, 0);
     lv_label_set_text(exit_lbl, locstr("Quit game"));
 
+    /* Asks Home Assistant to shut the PC down (press twice to confirm) */
+    lv_obj_t *shutdown_btn = lv_btn_create(actions);
+    lv_obj_add_flag(shutdown_btn, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_add_style(shutdown_btn, &controller->overlay_button_style, 0);
+    lv_obj_add_style(shutdown_btn, &controller->overlay_button_style_focused, LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_bg_color(shutdown_btn, lv_palette_darken(LV_PALETTE_RED, 3), 0);
+    lv_obj_t *shutdown_lbl = lv_label_create(shutdown_btn);
+    lv_obj_add_style(shutdown_lbl, &controller->overlay_button_label_style, 0);
+    lv_label_set_text(shutdown_lbl, locstr("Shut down PC"));
+
     lv_obj_t *stats = lv_obj_create(overlay);
     lv_obj_remove_style_all(stats);
     lv_obj_set_style_text_color(stats, lv_color_white(), 0);
@@ -147,6 +157,8 @@ lv_obj_t *streaming_scene_create(lv_fragment_t *self, lv_obj_t *parent) {
     controller->vmouse_btn = vmouse_btn;
     controller->quit_btn = exit_btn;
     controller->suspend_btn = suspend_btn;
+    controller->shutdown_btn = shutdown_btn;
+    controller->shutdown_lbl = shutdown_lbl;
     controller->stats = stats;
 
     streaming_overlay_resized(controller);
@@ -239,6 +251,7 @@ static lv_obj_t *shortcuts_panel(lv_obj_t *parent, int width) {
     shortcut_row(panel, locstr("Back to the game"), "Circle");
     shortcut_row(panel, locstr("Leave, game keeps running"), locstr("Disconnect"));
     shortcut_row(panel, locstr("Close the game on the PC"), locstr("Quit game"));
+    shortcut_row(panel, locstr("Quit and turn the PC off (press twice)"), locstr("Shut down PC"));
 
     lv_obj_t *note = lv_label_create(panel);
     lv_obj_set_width(note, LV_PCT(100));

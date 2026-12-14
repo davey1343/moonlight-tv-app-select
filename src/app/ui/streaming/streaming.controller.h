@@ -19,6 +19,8 @@ typedef struct {
     lv_obj_t *actions;
     lv_obj_t *kbd_btn, *vmouse_btn;
     lv_obj_t *suspend_btn, *quit_btn;
+    lv_obj_t *shutdown_btn, *shutdown_lbl;
+    lv_timer_t *shutdown_arm_timer;
     lv_obj_t *stats;
     /** "Controller shortcuts" panel under the stats in the menu */
     lv_obj_t *shortcuts;

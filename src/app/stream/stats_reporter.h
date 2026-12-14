@@ -57,3 +57,11 @@ void stats_reporter_status(const char *host, const char *app, const char *state,
  * briefly for it, since the background thread won't get the chance once the process exits.
  */
 void stats_reporter_app_closing();
+
+/**
+ * Ask the receiver (Home Assistant) to shut the PC down: sends {"event":"pc_shutdown"}.
+ * Uses the launch param URL, or the last one Home Assistant gave (saved as ha_report_url.txt), so it also works
+ * when Moonlight was opened from the TV.
+ * @return false if no URL is known
+ */
+bool stats_reporter_request_pc_shutdown();
