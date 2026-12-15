@@ -58,6 +58,12 @@ static lv_obj_t *create_obj(lv_fragment_t *self, lv_obj_t *container) {
     pref_checkbox(view, locstr("View-only mode"), &app_configuration->viewonly, false);
     pref_desc_label(view, locstr("Don't send mouse, keyboard or gamepad input to host computer."), false);
 
+#if TARGET_WEBOS
+    pref_checkbox(view, locstr("Ignore TV remote while streaming"), &app_configuration->ignore_remote, false);
+    pref_desc_label(view, locstr("The remote's pointer and buttons won't reach the game. Hold BACK to open the menu. "
+                                 "Arrow keys and Enter on a keyboard plugged into the TV are ignored too."), false);
+#endif
+
     pref_checkbox(view, locstr("Capture system keys"), &app_configuration->syskey_capture, false);
     pref_desc_label(view, locstr("Capture and send system keys (e.g. Meta/Win key) to host computer."), false);
 

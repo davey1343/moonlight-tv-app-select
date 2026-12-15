@@ -34,7 +34,7 @@ typedef struct stream_input_t {
     session_t *session;
     app_input_t *input;
     bool started;
-    bool view_only, no_sdl_mouse;
+    bool view_only, no_sdl_mouse, ignore_remote;
     uint8_t stick_deadzone;
     uint8_t touchpad_mode;
     bool touchpad_multitouch;

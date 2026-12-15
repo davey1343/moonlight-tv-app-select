@@ -51,6 +51,8 @@ typedef struct app_settings_t {
     bool unsupported;
     bool quitappafter;
     bool viewonly;
+    /** Keep the TV remote's pointer and buttons away from the host while streaming */
+    bool ignore_remote;
     bool absmouse;
     bool hardware_mouse;
     bool virtual_mouse;
@@ -101,6 +103,9 @@ bool settings_read(app_settings_t *config);
 bool settings_save(app_settings_t *config);
 
 void settings_clear(app_settings_t *config);
+
+/** Highest bitrate (kbps) the user can pick, or 0 when the platform doesn't limit it */
+unsigned int settings_max_bitrate(const SS4S_VideoCapabilities *capabilities);
 
 int settings_optimal_bitrate(const SS4S_VideoCapabilities *capabilities, int w, int h, int fps);
 

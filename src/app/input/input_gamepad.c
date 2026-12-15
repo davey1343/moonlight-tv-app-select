@@ -4,6 +4,7 @@
 #include <SDL_version.h>
 #include <Limelight.h>
 #include <assert.h>
+#include <string.h>
 
 #include "logging.h"
 #include "app_input.h"
@@ -22,6 +23,13 @@ bool app_input_init_gamepad(app_input_t *input, int device_index) {
     char guidstr[33];
     SDL_JoystickGetGUIDString(guid, guidstr, 33);
     const char *name = SDL_JoystickNameForIndex(device_index);
+#if TARGET_WEBOS
+    // webOS 10 lists LG's own remote as a game controller, which then takes player 1
+    if (name != NULL && (strstr(name, "LGE M-RCU") != NULL || strstr(name, "LGE RCU") != NULL)) {
+        commons_log_info("Input", "Ignoring TV remote listed as a controller: %s", name);
+        return false;
+    }
+#endif
     if (SDL_IsGameController(device_index)) {
         SDL_GameController *controller = SDL_GameControllerOpen(device_index);
         if (!controller) {

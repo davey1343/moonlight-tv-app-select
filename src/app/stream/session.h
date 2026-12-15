@@ -60,6 +60,7 @@ typedef struct session_config_t {
     STREAM_CONFIGURATION stream;
     bool sops;
     bool view_only;
+    bool ignore_remote;
     bool local_audio;
     bool hardware_mouse;
     bool vmouse;

@@ -72,6 +72,7 @@ void settings_initialize(app_settings_t *config, char *conf_dir) {
     config->unsupported = true;
     config->quitappafter = false;
     config->viewonly = false;
+    config->ignore_remote = true;
     config->rotate = 0;
     config->absmouse = true;
     config->virtual_mouse = false;
@@ -137,6 +138,7 @@ bool settings_save(app_settings_t *config) {
     ini_write_bool(fp, "swap_abxy", config->swap_abxy);
     ini_write_int(fp, "stick_deadzone", config->stick_deadzone);
     ini_write_bool(fp, "syskey_capture", config->syskey_capture);
+    ini_write_bool(fp, "ignore_remote", config->ignore_remote);
     ini_write_bool(fp, "stats_hud", config->stats_hud);
 
     ini_write_section(fp, "video");
@@ -171,6 +173,18 @@ void settings_clear(app_settings_t *config) {
     free_nullable(config->ini_path);
     free_nullable(config->condb_path);
     free_nullable(config->key_dir);
+}
+
+unsigned int settings_max_bitrate(const SS4S_VideoCapabilities *capabilities) {
+    unsigned int max = capabilities != NULL ? capabilities->maxBitrate : 0;
+#if TARGET_WEBOS
+    // ss4s reports 95 Mbps for high-end TVs, which fits the built-in 100 Mbps Ethernet port rather than the decoder.
+    // Over a USB gigabit adapter or 5/6 GHz Wi-Fi those TVs take much more.
+    if (max >= 95000) {
+        return 300000;
+    }
+#endif
+    return max;
 }
 
 int settings_optimal_bitrate(const SS4S_VideoCapabilities *capabilities, int w, int h, int fps) {
@@ -325,6 +339,8 @@ static int settings_parse(app_settings_t *config, const char *section, const cha
         config->swap_abxy = INI_IS_TRUE(value);
     } else if (INI_NAME_MATCH("syskey_capture")) {
         config->syskey_capture = INI_IS_TRUE(value);
+    } else if (INI_NAME_MATCH("ignore_remote")) {
+        config->ignore_remote = INI_IS_TRUE(value);
     } else if (INI_NAME_MATCH("stats_hud")) {
         config->stats_hud = INI_IS_TRUE(value);
     } else if (INI_FULL_MATCH("video", "decoder")) {

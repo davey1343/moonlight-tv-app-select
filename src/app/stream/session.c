@@ -260,6 +260,7 @@ void session_config_init(app_t *app, session_config_t *config, const SERVER_DATA
     config->hardware_mouse = app_config->hardware_mouse;
     config->local_audio = app_config->localaudio;
     config->view_only = app_config->viewonly;
+    config->ignore_remote = app_config->ignore_remote;
     config->sops = app_config->sops;
     if (app_config->stick_deadzone < 0) {
         config->stick_deadzone = 0;
@@ -276,9 +277,10 @@ void session_config_init(app_t *app, session_config_t *config, const SERVER_DATA
         config->stream.bitrate = settings_optimal_bitrate(&video_cap, config->stream.width, config->stream.height,
                                                           config->stream.fps);
     }
-    // Cap framerate to platform request
-    if (video_cap.maxBitrate && config->stream.bitrate > video_cap.maxBitrate) {
-        config->stream.bitrate = (int) video_cap.maxBitrate;
+    // Cap bitrate to what the platform can take
+    unsigned int max_bitrate = settings_max_bitrate(&video_cap);
+    if (max_bitrate && config->stream.bitrate > max_bitrate) {
+        config->stream.bitrate = (int) max_bitrate;
     }
     if (video_cap.codecs & SS4S_VIDEO_H264) {
         config->stream.supportedVideoFormats |= VIDEO_FORMAT_H264;

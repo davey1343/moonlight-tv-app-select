@@ -2,11 +2,58 @@
 #include "session_priv.h"
 
 
+#if TARGET_WEBOS
+
+/**
+ * The TV remote arrives as an ordinary mouse and keyboard, with nothing in the event to tell it apart, so this goes by
+ * what a remote can send. EXIT (holding BACK) and HOME still work: without them there'd be no way out of a stream.
+ * A real USB mouse isn't affected when "Use mouse hardware" is on, as that is read from the device directly.
+ */
+static bool is_tv_remote_event(const SDL_Event *event) {
+    switch (event->type) {
+        case SDL_MOUSEMOTION:
+        case SDL_MOUSEBUTTONDOWN:
+        case SDL_MOUSEBUTTONUP:
+        case SDL_MOUSEWHEEL:
+            return true;
+        case SDL_KEYDOWN:
+        case SDL_KEYUP:
+            switch ((unsigned int) event->key.keysym.scancode) {
+                case SDL_SCANCODE_UP:
+                case SDL_SCANCODE_DOWN:
+                case SDL_SCANCODE_LEFT:
+                case SDL_SCANCODE_RIGHT:
+                case SDL_SCANCODE_RETURN:
+                case SDL_SCANCODE_KP_ENTER:
+                case SDL_SCANCODE_SELECT:
+                case SDL_SCANCODE_WEBOS_BACK:
+                case SDL_SCANCODE_WEBOS_CH_UP:
+                case SDL_SCANCODE_WEBOS_CH_DOWN:
+                case SDL_SCANCODE_WEBOS_RED:
+                case SDL_SCANCODE_WEBOS_GREEN:
+                case SDL_SCANCODE_WEBOS_YELLOW:
+                case SDL_SCANCODE_WEBOS_BLUE:
+                    return true;
+                default:
+                    return false;
+            }
+        default:
+            return false;
+    }
+}
+
+#endif
+
 bool session_handle_input_event(session_t *session, const SDL_Event *event) {
     if (!session_accepting_input(session)) {
         return false;
     }
     stream_input_t *input = &session->input;
+#if TARGET_WEBOS
+    if (input->ignore_remote && is_tv_remote_event(event)) {
+        return true;
+    }
+#endif
     switch (event->type) {
         case SDL_KEYDOWN:
         case SDL_KEYUP: {
