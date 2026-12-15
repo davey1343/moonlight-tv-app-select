@@ -56,7 +56,9 @@ DECODER_RENDERER_CALLBACKS ss4s_dec_callbacks = {
         .setup = vdec_delegate_setup,
         .cleanup = vdec_delegate_cleanup,
         .submitDecodeUnit = vdec_delegate_submit,
-        .capabilities = CAPABILITY_DIRECT_SUBMIT,
+        // Not CAPABILITY_DIRECT_SUBMIT: that feeds the decoder from the thread that reads the socket. A slow feed then stops
+        // the reading, and at high bitrates the TV's socket buffer (rmem_max 512 KB) overflows and packets are lost.
+        .capabilities = 0,
 };
 
 static const char *video_format_name(int videoFormat) {
