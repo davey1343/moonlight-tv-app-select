@@ -2,6 +2,11 @@
 # Notes: project doc claude/moonlight-android-george.md
 shell_command:
   georges_monitor_apps_fetch: /bin/sh /config/scripts/android-apps-fetch.sh
+  # ADB can only send files from the media folder, so the settings are only there while they're being sent
+  georges_monitor_vibepollo_prepare: >-
+    /bin/sh -c 'umask 077; mkdir -p /media/.monitor && cp /config/.ssh/vibepollo.ini /media/.monitor/vibepollo.ini && test -s /media/.monitor/vibepollo.ini'
+  georges_monitor_vibepollo_tidy: >-
+    /bin/sh -c 'rm -rf /media/.monitor'
 
 input_text:
   georges_monitor_moonlight_version:
@@ -14,6 +19,33 @@ input_text:
     max: 40
 
 script:
+  georges_monitor_send_vibepollo:
+    alias: George's monitor – send Vibepollo settings
+    description: >-
+      Gives Moonlight HA the same Vibepollo address and token as the TVs, for the controller types.
+      Moonlight HA stores them privately and deletes the file when it's next opened. Run again if the token changes.
+    icon: mdi:controller
+    mode: single
+    sequence:
+      - action: shell_command.georges_monitor_vibepollo_prepare
+        response_variable: prepared
+      - condition: template
+        value_template: "{{ prepared.returncode == 0 }}"
+      - action: androidtv.adb_command
+        target:
+          entity_id: media_player.georges_monitor_adb
+        data:
+          command: "mkdir -p /sdcard/Android/data/com.davey1343.moonlight.unofficial/files"
+        continue_on_error: true
+      - action: androidtv.upload
+        target:
+          entity_id: media_player.georges_monitor_adb
+        data:
+          local_path: /media/.monitor/vibepollo.ini
+          device_path: /sdcard/Android/data/com.davey1343.moonlight.unofficial/files/vibepollo.ini
+        continue_on_error: true
+      - action: shell_command.georges_monitor_vibepollo_tidy
+
   georges_monitor_update_apps:
     alias: George's monitor – update apps
     description: Installs newer versions of Moonlight HA and Momiji. Does nothing if the monitor is off or either app is open.
