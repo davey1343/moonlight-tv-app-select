@@ -3,12 +3,51 @@
 shell_command:
   georges_monitor_apps_fetch: /bin/sh /config/scripts/android-apps-fetch.sh
   # ADB can only send files from the media folder, so the settings are only there while they're being sent
-  georges_monitor_vibepollo_prepare: >-
-    /bin/sh -c 'umask 077; mkdir -p /media/.monitor && cp /config/.ssh/vibepollo.ini /media/.monitor/vibepollo.ini && test -s /media/.monitor/vibepollo.ini'
+  georges_monitor_vibepollo_prepare: "/bin/sh /config/scripts/georges-monitor-settings.sh {{ games_b64 }}"
   georges_monitor_vibepollo_tidy: >-
     /bin/sh -c 'rm -rf /media/.monitor'
 
+input_boolean:
+  georges_monitor_streaming:
+    name: George's monitor – streaming
+    icon: mdi:controller
+
+input_number:
+  georges_monitor_latency:
+    name: George's monitor – latency
+    icon: mdi:timer-outline
+    min: 0
+    max: 1000
+    step: 0.1
+    unit_of_measurement: ms
+    mode: box
+  georges_monitor_fps:
+    name: George's monitor – frame rate
+    icon: mdi:speedometer
+    min: 0
+    max: 300
+    step: 0.1
+    unit_of_measurement: fps
+    mode: box
+  georges_monitor_bitrate:
+    name: George's monitor – bitrate
+    icon: mdi:download-network
+    min: 0
+    max: 1000
+    step: 0.1
+    unit_of_measurement: Mb/s
+    mode: box
+
+timer:
+  georges_monitor_heartbeat:
+    name: George's monitor – stream heartbeat
+    duration: "00:00:30"
+
 input_text:
+  georges_monitor_game:
+    name: George's monitor – game
+    icon: mdi:gamepad-variant
+    max: 100
   georges_monitor_moonlight_version:
     name: George's monitor – Moonlight HA installed
     icon: mdi:moon-waning-crescent
@@ -22,13 +61,26 @@ script:
   georges_monitor_send_vibepollo:
     alias: George's monitor – send Vibepollo settings
     description: >-
-      Gives Moonlight HA the same Vibepollo address and token as the TVs, for the controller types.
+      Gives Moonlight HA the same Vibepollo address and token as the TVs, for the controller types, plus
+      its status link, stream quality and the games on the "George's games" list (an empty list shows every game).
       Moonlight HA stores them privately and deletes the file when it's next opened. Run again if the token changes.
       The app makes the folder itself, so it has to have been opened once first.
     icon: mdi:controller
     mode: single
     sequence:
+      - action: todo.get_items
+        target:
+          entity_id: todo.georges_games
+        data:
+          status: needs_action
+        response_variable: listed
+        continue_on_error: true
+      # Without an answer the list on the monitor would be cleared, showing every game
+      - condition: template
+        value_template: "{{ listed is defined and 'todo.georges_games' in listed }}"
       - action: shell_command.georges_monitor_vibepollo_prepare
+        data:
+          games_b64: "{{ listed['todo.georges_games']['items'] | map(attribute='summary') | join('\n') | base64_encode }}"
         response_variable: prepared
       - condition: template
         value_template: "{{ prepared.returncode == 0 }}"
@@ -105,7 +157,139 @@ script:
                         title: George's monitor app update failed
                         message: "{{ repeat.item }} {{ version }}: {{ result[:300] }}"
 
+  georges_monitor_play_game:
+    alias: George's monitor – play a game
+    description: Wakes the monitor and BEAST and opens the game in Moonlight HA. The controller reminder still has to be dismissed.
+    icon: mdi:controller
+    mode: single
+    fields:
+      app:
+        name: Game
+        description: The game's name in Vibepollo
+        required: true
+        example: Forza Horizon 6
+        selector:
+          text:
+    sequence:
+      - condition: template
+        value_template: "{{ app | default('') | trim | length > 0 }}"
+      - if:
+          - condition: template
+            value_template: "{{ states('sensor.beast_cpuload') in ['unavailable', 'unknown'] }}"
+        then:
+          - action: button.press
+            target:
+              entity_id: button.office_pc_beast
+      # urlencode leaves no quotes or spaces, so nothing in the name can reach the shell
+      - action: androidtv.adb_command
+        target:
+          entity_id: media_player.georges_monitor_adb
+        data:
+          command: >-
+            input keyevent KEYCODE_WAKEUP; sleep 2;
+            am start -a android.intent.action.VIEW -p com.davey1343.moonlight.unofficial
+            -d "moonlight-ha://launch?host=BEAST&app={{ app | trim | urlencode | replace("'", '%27') }}"
+
 automation:
+  - id: georges_monitor_stream_status
+    alias: George's monitor – stream status
+    description: >-
+      Moonlight HA on George's monitor posts start/stats/stop here. Kept apart from the TVs' webhook, which would
+      treat it as the living room or office TV. "Shut down PC" is ignored while a TV is using BEAST.
+    mode: queued
+    max: 20
+    triggers:
+      - trigger: webhook
+        webhook_id: !secret georges_moonlight_webhook
+        allowed_methods: [POST]
+        local_only: true
+    actions:
+      - variables:
+          j: "{{ trigger.json if trigger.json is mapping else {} }}"
+      - choose:
+          - conditions: "{{ j.event in ['start', 'stats'] }}"
+            sequence:
+              - action: timer.start
+                target:
+                  entity_id: timer.georges_monitor_heartbeat
+                data:
+                  duration: "00:00:30"
+              - action: input_text.set_value
+                target:
+                  entity_id: input_text.georges_monitor_game
+                data:
+                  value: "{{ (j.app | default('') ~ '')[:100] }}"
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: input_boolean.georges_monitor_streaming
+              - if: "{{ j.event == 'stats' }}"
+                then:
+                  - action: input_number.set_value
+                    target:
+                      entity_id: input_number.georges_monitor_latency
+                    data:
+                      value: "{{ [[j.latency_ms | float(0), 0] | max, 1000] | min }}"
+                  - action: input_number.set_value
+                    target:
+                      entity_id: input_number.georges_monitor_fps
+                    data:
+                      value: "{{ [[j.fps | float(0), 0] | max, 300] | min }}"
+                  - action: input_number.set_value
+                    target:
+                      entity_id: input_number.georges_monitor_bitrate
+                    data:
+                      value: "{{ [[j.bitrate_mbps | float(0), 0] | max, 1000] | min }}"
+          - conditions: "{{ j.event == 'stop' }}"
+            sequence:
+              - action: timer.cancel
+                target:
+                  entity_id: timer.georges_monitor_heartbeat
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.georges_monitor_streaming
+          - conditions:
+              - condition: template
+                value_template: "{{ j.event == 'pc_shutdown' }}"
+              - condition: state
+                entity_id: input_boolean.moonlight_streaming
+                state: "off"
+              - condition: state
+                entity_id: input_boolean.beast_gaming
+                state: "off"
+            sequence:
+              # The game is closed first
+              - delay: "00:00:08"
+              - action: button.press
+                target:
+                  entity_id: button.beast_shutdown
+
+  - id: georges_monitor_stream_watchdog
+    alias: George's monitor – stream watchdog
+    description: Marks the stream as stopped when the reports stop, such as when the monitor is turned off.
+    mode: single
+    triggers:
+      - trigger: event
+        event_type: timer.finished
+        event_data:
+          entity_id: timer.georges_monitor_heartbeat
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.georges_monitor_streaming
+
+  - id: georges_monitor_games_changed
+    alias: George's monitor – send his games list when it changes
+    description: Moonlight HA picks it up when it's next opened. The update script sends it again after each app update.
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: todo.georges_games
+        not_from: [unavailable, unknown]
+        not_to: [unavailable, unknown]
+        for: "00:00:20"
+    actions:
+      - action: script.georges_monitor_send_vibepollo
+
   - id: georges_monitor_update_apps
     alias: George's monitor – keep apps up to date
     description: Checks 3 minutes after the monitor is turned on, and every 3 hours while it's on.
