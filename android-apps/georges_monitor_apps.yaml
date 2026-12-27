@@ -1,0 +1,94 @@
+# Keeps Moonlight HA and Momiji up to date on George's monitor (Google TV, over ADB).
+# Notes: project doc claude/moonlight-android-george.md
+shell_command:
+  georges_monitor_apps_fetch: /bin/sh /config/scripts/android-apps-fetch.sh
+
+input_text:
+  georges_monitor_moonlight_version:
+    name: George's monitor – Moonlight HA installed
+    icon: mdi:moon-waning-crescent
+    max: 40
+  georges_monitor_momiji_version:
+    name: George's monitor – Momiji installed
+    icon: mdi:gamepad-variant
+    max: 40
+
+script:
+  georges_monitor_update_apps:
+    alias: George's monitor – update apps
+    description: Installs newer versions of Moonlight HA and Momiji. Does nothing if the monitor is off or either app is open.
+    icon: mdi:cellphone-arrow-down
+    mode: single
+    max_exceeded: silent
+    sequence:
+      - action: shell_command.georges_monitor_apps_fetch
+        response_variable: fetched
+      - condition: template
+        value_template: "{{ fetched.returncode == 0 and (fetched.stdout | from_json(default=none)) is mapping }}"
+      - repeat:
+          for_each: [moonlight, momiji]
+          sequence:
+            - variables:
+                version: "{{ (fetched.stdout | from_json)[repeat.item] }}"
+                helper: "input_text.georges_monitor_{{ repeat.item }}_version"
+            - if:
+                - condition: template
+                  value_template: "{{ version | string | length > 0 and states(helper) != version | string }}"
+                - condition: state
+                  entity_id: media_player.georges_monitor
+                  state: "on"
+                - condition: template
+                  value_template: >-
+                    {{ state_attr('media_player.georges_monitor', 'app_id') not in
+                       ['com.davey1343.moonlight.unofficial', 'io.github.yazanj082.momiji'] }}
+              then:
+                - action: androidtv.upload
+                  target:
+                    entity_id: media_player.georges_monitor_adb
+                  data:
+                    local_path: "/config/www/android-apps/{{ repeat.item }}.apk"
+                    device_path: "/data/local/tmp/{{ repeat.item }}.apk"
+                - action: androidtv.adb_command
+                  target:
+                    entity_id: media_player.georges_monitor_adb
+                  data:
+                    command: "pm install -r /data/local/tmp/{{ repeat.item }}.apk 2>&1; rm -f /data/local/tmp/{{ repeat.item }}.apk"
+                  response_variable: installed
+                - variables:
+                    result: "{{ (installed['media_player.georges_monitor_adb'] | default({})).adb_response | default('No answer', true) }}"
+                - if:
+                    - condition: template
+                      value_template: "{{ 'Success' in result }}"
+                  then:
+                    - action: input_text.set_value
+                      target:
+                        entity_id: "{{ helper }}"
+                      data:
+                        value: "{{ version }}"
+                  else:
+                    - action: persistent_notification.create
+                      data:
+                        notification_id: "georges_monitor_{{ repeat.item }}"
+                        title: George's monitor app update failed
+                        message: "{{ repeat.item }} {{ version }}: {{ result[:300] }}"
+
+automation:
+  - id: georges_monitor_update_apps
+    alias: George's monitor – keep apps up to date
+    description: Checks 3 minutes after the monitor is turned on, and every 3 hours while it's on.
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id: media_player.georges_monitor
+        to: "on"
+        for: "00:03:00"
+      - trigger: time_pattern
+        hours: "/3"
+        minutes: 12
+    conditions:
+      - condition: state
+        entity_id: media_player.georges_monitor
+        state: "on"
+    actions:
+      - action: script.georges_monitor_update_apps
