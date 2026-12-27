@@ -97,6 +97,12 @@ script:
                         entity_id: "{{ helper }}"
                       data:
                         value: "{{ version }}"
+                    # Also keeps its Vibepollo token current
+                    - if:
+                        - condition: template
+                          value_template: "{{ repeat.item == 'moonlight' }}"
+                      then:
+                        - action: script.georges_monitor_send_vibepollo
                   else:
                     - action: persistent_notification.create
                       data:
