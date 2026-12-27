@@ -24,6 +24,7 @@ script:
     description: >-
       Gives Moonlight HA the same Vibepollo address and token as the TVs, for the controller types.
       Moonlight HA stores them privately and deletes the file when it's next opened. Run again if the token changes.
+      The app makes the folder itself, so it has to have been opened once first.
     icon: mdi:controller
     mode: single
     sequence:
@@ -31,12 +32,6 @@ script:
         response_variable: prepared
       - condition: template
         value_template: "{{ prepared.returncode == 0 }}"
-      - action: androidtv.adb_command
-        target:
-          entity_id: media_player.georges_monitor_adb
-        data:
-          command: "mkdir -p /sdcard/Android/data/com.davey1343.moonlight.unofficial/files"
-        continue_on_error: true
       - action: androidtv.upload
         target:
           entity_id: media_player.georges_monitor_adb
