@@ -3,9 +3,15 @@
 shell_command:
   georges_monitor_apps_fetch: /bin/sh /config/scripts/android-apps-fetch.sh
   # ADB can only send files from the media folder, so the settings are only there while they're being sent
-  georges_monitor_vibepollo_prepare: "/bin/sh /config/scripts/georges-monitor-settings.sh {{ games_b64 }}"
+  georges_monitor_vibepollo_prepare: "/bin/sh /config/scripts/georges-monitor-settings.sh {{ games_b64 }} {{ quality }}"
   georges_monitor_vibepollo_tidy: >-
     /bin/sh -c 'rm -rf /media/.monitor'
+
+input_select:
+  georges_monitor_quality:
+    name: George's monitor – stream quality
+    icon: mdi:high-definition
+    options: ["4K 120", "4K 60", "1080p 120"]
 
 input_boolean:
   georges_monitor_streaming:
@@ -80,7 +86,8 @@ script:
         value_template: "{{ listed is defined and 'todo.georges_games' in listed }}"
       - action: shell_command.georges_monitor_vibepollo_prepare
         data:
-          games_b64: "{{ listed['todo.georges_games']['items'] | map(attribute='summary') | join('\n') | base64_encode }}"
+          games_b64: "{{ listed['todo.georges_games']['items'] | map(attribute='summary') | join('\n') | base64_encode or '-' }}"
+          quality: "{{ {'4K 120': '4k120', '4K 60': '4k60', '1080p 120': '1080p120'}.get(states('input_select.georges_monitor_quality'), 'none') }}"
         response_variable: prepared
       - condition: template
         value_template: "{{ prepared.returncode == 0 }}"
@@ -278,7 +285,7 @@ automation:
           entity_id: input_boolean.georges_monitor_streaming
 
   - id: georges_monitor_games_changed
-    alias: George's monitor – send his games list when it changes
+    alias: George's monitor – send his games list and quality when they change
     description: Moonlight HA picks it up when it's next opened. The update script sends it again after each app update.
     mode: restart
     triggers:
@@ -287,6 +294,10 @@ automation:
         not_from: [unavailable, unknown]
         not_to: [unavailable, unknown]
         for: "00:00:20"
+      - trigger: state
+        entity_id: input_select.georges_monitor_quality
+        not_from: [unavailable, unknown]
+        not_to: [unavailable, unknown]
     actions:
       - action: script.georges_monitor_send_vibepollo
 
